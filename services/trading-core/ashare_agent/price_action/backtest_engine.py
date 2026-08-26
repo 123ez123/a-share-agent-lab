@@ -103,12 +103,14 @@ class PositionTracker:
         )
 
     def update_mfe_mae(self, bars: List[BarData]):
-        if not self.entry_price:
+        # MFE/MAE 基于当前真实持仓成本（average_cost），随加仓更新加权平均成本
+        cost = self.average_cost if self.average_cost else self.entry_price
+        if not cost:
             return
         if self.quantity <= 0:  # 空仓不更新
             return
         cur = bars[-1]
-        ret = (cur.close - self.entry_price) / self.entry_price if self.entry_price else 0.0
+        ret = (cur.close - cost) / cost if cost else 0.0
         self.mfe = max(self.mfe, ret)
         self.mae = min(self.mae, ret)
 
@@ -206,9 +208,16 @@ def run_full_backtest(symbol: str, bars: List[BarData], agent: PriceActionAgent)
                 if tracker.quantity == 0:
                     tracker.reset()
             elif action == "ADD":
-                # 加仓（盈利状态，规模递减）
+                # 加仓（盈利状态，规模递减），更新加权平均成本
                 tracker.add_count += 1
-                tracker.quantity += max(100, (20000 / (cur.close or 1)) // 100 * 100) // (tracker.add_count + 1) // 100 * 100
+                add_qty = max(100, (20000 / (cur.close or 1)) // 100 * 100) // (tracker.add_count + 1) // 100 * 100
+                old_cost = tracker.average_cost if tracker.average_cost else tracker.entry_price
+                if old_cost and tracker.quantity > 0:
+                    new_total_cost = tracker.quantity * old_cost + add_qty * cur.close
+                    tracker.average_cost = new_total_cost / (tracker.quantity + add_qty)
+                else:
+                    tracker.average_cost = cur.close
+                tracker.quantity += add_qty
                 stats.exit_reasons["ADD"] = stats.exit_reasons.get("ADD", 0) + 1
 
     # 遍历结束强制平仓（未平仓的）
