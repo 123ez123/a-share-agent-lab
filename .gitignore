@@ -75,3 +75,4 @@ upstream/
 **/data/v02_validate_report.json
 **/data/test_active_iso.json
 **/data/test_param_cand.json
+**/data/test_csm.json
