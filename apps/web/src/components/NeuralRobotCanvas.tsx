@@ -29,6 +29,11 @@ const STATE_COLOR: Record<AgentVisualState, string> = {
   ITERATION_REJECTED: '#ff4d5e',
   EMERGENCY_STOP: '#ff4d5e',
   ERROR: '#ff4d5e',
+  POINT_IN_TIME_CHECK: '#00d8ff',
+  DATASET_EXPANDING: '#2979ff',
+  WALK_FORWARD_VALIDATING: '#8b7bff',
+  INSUFFICIENT_SAMPLE: '#ffb84d',
+  VALIDATION_INVALIDATED: '#ffb84d',
 }
 
 // 环绕 Agent 节点（固定方位）

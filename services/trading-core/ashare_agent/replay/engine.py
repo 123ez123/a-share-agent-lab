@@ -5,12 +5,20 @@ import random
 import uuid
 from typing import Dict, List, Optional, Tuple
 from ashare_agent.datafeeds.provider import LocalSqliteStore, MarketDataProvider
+from ashare_agent.replay.adjustment import (
+    build_adjusted_series, corporate_action_anchor, CorporateActionUnsupported,
+)
 from ashare_agent.replay.indicators import IndicatorCalculator
 from ashare_agent.schemas.models import BarData, MaskedBarData, PRODUCTION_SOURCES
 
 
 class ReplayEpisode:
-    """Represents a single blind-test replay session."""
+    """Represents a single blind-test replay session.
+
+    - full_bars：原始价格（用于撮合、涨跌停、费用）
+    - adjusted_bars：截止 anchor_dt 的点时间复权价格（用于技术指标）
+    - anchor_dt / anchor_factor：复权锚点 T = 本局截止时间
+    """
 
     def __init__(
         self,
@@ -35,16 +43,30 @@ class ReplayEpisode:
         self.step_index = 0
         self.is_finished = False
 
-        # Precalculate warmup masked bars
+        # 复权锚点 = 本局可见数据的最后一天 T
+        self.anchor_dt = full_bars[warmup_len - 1].dt if len(full_bars) >= warmup_len else full_bars[-1].dt
+        self.anchor_factor = corporate_action_anchor(full_bars[:warmup_len], self.anchor_dt)
+
+        # 点时间复权序列（截止 T）
+        self.adjustment_status = "POINT_IN_TIME"
+        try:
+            self.adjusted_bars = build_adjusted_series(full_bars[:warmup_len], cutoff_dt=self.anchor_dt)
+        except CorporateActionUnsupported:
+            # 复权因子缺失，无法精确复权 → 标记不支持，该局不能进入晋级验证集
+            self.adjustment_status = "CORPORATE_ACTION_UNSUPPORTED"
+            self.adjusted_bars = list(full_bars[:warmup_len])
+
+        # Precalculate warmup masked bars（用复权序列计算指标）
         self.visible_masked_bars: List[MaskedBarData] = []
-        for i in range(self.warmup_len):
-            m_bar = IndicatorCalculator.calculate_masked_bar(self.full_bars, i, i - (self.warmup_len - 1))
+        for i in range(min(self.warmup_len, len(self.adjusted_bars))):
+            m_bar = IndicatorCalculator.calculate_masked_bar(self.adjusted_bars, i, i - (self.warmup_len - 1))
             self.visible_masked_bars.append(m_bar)
 
     def current_visible_bars(self) -> List[MaskedBarData]:
         return self.visible_masked_bars
 
     def current_raw_bar(self) -> BarData:
+        """返回原始价格 bar（撮合用）。"""
         return self.full_bars[self.cursor_idx]
 
     def peek_next_raw_bar(self) -> Optional[BarData]:
@@ -64,7 +86,17 @@ class ReplayEpisode:
         self.cursor_idx += 1
         self.step_index += 1
 
-        m_bar = IndicatorCalculator.calculate_masked_bar(self.full_bars, self.cursor_idx, self.step_index)
+        # 动态推进复权序列：新增的 bar 按当前锚点复权
+        try:
+            self.adjusted_bars = build_adjusted_series(
+                self.full_bars[: self.cursor_idx + 1], cutoff_dt=self.anchor_dt
+            )
+        except CorporateActionUnsupported:
+            self.adjustment_status = "CORPORATE_ACTION_UNSUPPORTED"
+            self.adjusted_bars = list(self.full_bars[: self.cursor_idx + 1])
+
+        idx = min(self.cursor_idx, len(self.adjusted_bars) - 1)
+        m_bar = IndicatorCalculator.calculate_masked_bar(self.adjusted_bars, idx, self.step_index)
         self.visible_masked_bars.append(m_bar)
 
         if self.cursor_idx + 1 >= len(self.full_bars) or self.step_index >= self.max_steps:
@@ -81,6 +113,8 @@ class ReplayEpisode:
             "current_date": self.full_bars[self.cursor_idx].dt,
             "end_date": self.full_bars[-1].dt,
             "total_steps": str(self.step_index),
+            "adjustment_status": self.adjustment_status,
+            "anchor_dt": self.anchor_dt,
         }
 
 

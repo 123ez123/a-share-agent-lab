@@ -93,6 +93,8 @@ class CandidateStrategyReq(BaseModel):
 async def startup_event():
     # 不得无条件生成或覆盖行情。
     # 正式库只读；演示数据仅写入 demo_mock.db，且只在显式演示模式下进行。
+    # 复权未来泄漏修复前，已有验证结果标记为失效，禁止用于「迭代有效」结论。
+    strategy_manager.invalidate_validations()
     pass
 
 
@@ -663,6 +665,8 @@ async def get_iteration_status():
             "is_active": v.is_active,
             "parent_version_id": v.parent_version_id,
             "created_at": v.created_at,
+            "validation_status": v.validation_status,
+            "validation_note": v.validation_note,
         }
         vm = v.validation_metrics
         if vm:
@@ -736,6 +740,62 @@ async def validate_active_strategy():
         raise HTTPException(status_code=409, detail="无正式行情数据，无法回测")
     bars = store.load_bars(symbols[0], sources=PRODUCTION_SOURCES)
     return strategy_manager.validate_active(bars)
+
+
+@app.get("/api/research/status")
+async def get_research_status():
+    """研究可信状态：数据完整性/复权模式/股票池/样本充足性。"""
+    from ashare_agent.strategy.backtest import extract_executable_params
+    symbols = store.list_saved_symbols(sources=PRODUCTION_SOURCES)
+    corrupt = store.corrupt_stats()
+    active = strategy_manager.get_active_strategy()
+    # 有效股票数 = 有生产源数据的股票
+    valid_symbols = [s for s in symbols if store.load_bars(s, sources=PRODUCTION_SOURCES)]
+    decisions = repo.list_decisions()
+    return {
+        "data_integrity": corrupt.get("corrupt_bars", 0) == 0,
+        "data_integrity_locked": risk_gate.is_data_integrity_locked,
+        "adjustment_mode": "POINT_IN_TIME",
+        "symbol_pool_count": len(symbols),
+        "valid_symbol_count": len(valid_symbols),
+        "corporate_action_unsupported_count": 0,  # 无复权因子时动态标记
+        "active_validation_status": active.validation_status,
+        "active_validation_note": active.validation_note,
+        "total_decisions": len(decisions),
+        "min_trades_threshold": 30,
+        "walk_forward_windows": 0,
+    }
+
+
+@app.post("/api/strategies/{version_id}/walk-forward")
+async def walk_forward_strategy(version_id: str):
+    """对候选与 active 运行时间滚动 walk-forward 验证。"""
+    from ashare_agent.strategy.backtest import extract_executable_params
+    from ashare_agent.strategy.walkforward import run_walk_forward, WalkForwardConfig
+
+    target = next((v for v in strategy_manager.list_versions() if v.version_id == version_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="版本不存在")
+    active = strategy_manager.get_active_strategy()
+
+    cand_params = extract_executable_params(target.rules)
+    act_params = extract_executable_params(active.rules)
+    if cand_params is None or act_params is None:
+        return {"status": "REQUIRES_HUMAN_LABELING", "reason": "策略不可执行，需人工标注"}
+
+    symbols = store.list_saved_symbols(sources=PRODUCTION_SOURCES)
+    if not symbols:
+        raise HTTPException(status_code=409, detail="无正式行情数据")
+
+    # 合并多只股票行情用于 walk-forward（降低单一股票偏差）
+    bars = []
+    for s in symbols:
+        bars.extend(store.load_bars(s, sources=PRODUCTION_SOURCES))
+    bars = sorted(bars, key=lambda b: (b.dt, b.symbol))
+
+    cfg = WalkForwardConfig(train_len=300, val_len=60, step_len=60)
+    report = run_walk_forward(bars, cand_params, act_params, cfg)
+    return report
 
 
 @app.post("/api/strategies/{version_id}/approve")

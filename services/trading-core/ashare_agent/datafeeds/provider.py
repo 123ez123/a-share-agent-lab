@@ -342,6 +342,11 @@ class BaostockProvider(MarketDataProvider):
         end_date: str,
         adjust: str = "qfq",
     ) -> List[BarData]:
+        """下载原始价格 + 复权因子。
+
+        不复权价格存 open/high/low/close；adj_factor(t) = 后复权close(t) / 不复权close(t)。
+        禁止直接把「以今天为锚点的前复权价」作为历史盲测输入。
+        """
         self._ensure_login()
         import baostock as bs
 
@@ -357,41 +362,56 @@ class BaostockProvider(MarketDataProvider):
             bs_code = "sh." + code if code.startswith("6") else "sz." + code
 
         fields = "date,code,open,high,low,close,volume,amount,adjustflag,turn,tradestatus,isST"
-        flag = "3"
-        if adjust == "qfq":
-            flag = "2"
-        elif adjust == "hfq":
-            flag = "1"
 
+        # 1) 不复权价格（用于撮合、涨跌停、费用）
+        raw_rows = {}
         rs = bs.query_history_k_data_plus(
             bs_code, fields, start_date=start_date, end_date=end_date,
-            frequency="d", adjustflag=flag
+            frequency="d", adjustflag="3"
         )
-
-        bars: List[BarData] = []
         if rs.error_code == '0':
             while (rs.error_code == '0') and rs.next():
                 row = rs.get_row_data()
-                try:
-                    dt = row[0]
-                    op = float(row[2]) if row[2] else 0.0
-                    hi = float(row[3]) if row[3] else 0.0
-                    lo = float(row[4]) if row[4] else 0.0
-                    cl = float(row[5]) if row[5] else 0.0
-                    vol = float(row[6]) if row[6] else 0.0
-                    amt = float(row[7]) if row[7] else 0.0
-                    turn = float(row[9]) if (len(row) > 9 and row[9]) else None
-                    trade_status = int(row[10]) if (len(row) > 10 and row[10]) else 1
-                    is_st = int(row[11]) == 1 if (len(row) > 11 and row[11]) else False
+                raw_rows[row[0]] = row
 
-                    if op > 0 and cl > 0:
-                        bars.append(BarData(
-                            symbol=symbol, dt=dt, open=op, high=hi, low=lo, close=cl,
-                            volume=vol, amount=amt, turnover_rate=turn, is_st=is_st,
-                            is_suspended=(trade_status == 0), source=DataSource.BAOSTOCK,
-                        ))
-                except (ValueError, IndexError):
-                    continue
+        # 2) 后复权价格（用于推导复权因子）
+        hfq_close = {}
+        rs2 = bs.query_history_k_data_plus(
+            bs_code, "date,close", start_date=start_date, end_date=end_date,
+            frequency="d", adjustflag="1"
+        )
+        if rs2.error_code == '0':
+            while (rs2.error_code == '0') and rs2.next():
+                row = rs2.get_row_data()
+                hfq_close[row[0]] = float(row[1]) if row[1] else 0.0
+
+        bars: List[BarData] = []
+        for dt in sorted(raw_rows.keys()):
+            row = raw_rows[dt]
+            try:
+                op = float(row[2]) if row[2] else 0.0
+                hi = float(row[3]) if row[3] else 0.0
+                lo = float(row[4]) if row[4] else 0.0
+                cl = float(row[5]) if row[5] else 0.0
+                vol = float(row[6]) if row[6] else 0.0
+                amt = float(row[7]) if row[7] else 0.0
+                turn = float(row[9]) if (len(row) > 9 and row[9]) else None
+                trade_status = int(row[10]) if (len(row) > 10 and row[10]) else 1
+                is_st = int(row[11]) == 1 if (len(row) > 11 and row[11]) else False
+
+                # 复权因子 = 后复权close / 不复权close
+                hq = hfq_close.get(dt, 0.0)
+                adj_factor = round(hq / cl, 10) if (cl > 0 and hq > 0) else 1.0
+
+                if op > 0 and cl > 0:
+                    bars.append(BarData(
+                        symbol=symbol, dt=dt, open=op, high=hi, low=lo, close=cl,
+                        volume=vol, amount=amt, adjust_factor=adj_factor,
+                        turnover_rate=turn, is_st=is_st,
+                        is_suspended=(trade_status == 0), source=DataSource.BAOSTOCK,
+                    ))
+            except (ValueError, IndexError):
+                continue
         return bars
 
 

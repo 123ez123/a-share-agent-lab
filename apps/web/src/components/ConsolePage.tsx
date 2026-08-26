@@ -48,6 +48,8 @@ interface VersionItem {
   win_rate_pct?: number
   recommendation?: string
   explanation?: string
+  validation_status?: string
+  validation_note?: string
 }
 
 interface IterationData {
@@ -116,6 +118,11 @@ function StatusBar({ account }: { account: AccountData }) {
     ITERATION_REJECTED: '#ff4d5e',
     EMERGENCY_STOP: '#ff4d5e',
     ERROR: '#ff4d5e',
+    POINT_IN_TIME_CHECK: '#00d8ff',
+    DATASET_EXPANDING: '#2979ff',
+    WALK_FORWARD_VALIDATING: '#8b7bff',
+    INSUFFICIENT_SAMPLE: '#ffb84d',
+    VALIDATION_INVALIDATED: '#ffb84d',
   }
 
   const llmModeLabel = account.llm_mode === 'MockLLMProvider' ? 'Mock' : account.llm_mode ?? '—'
@@ -593,13 +600,17 @@ function MetricsBar({ account, iteration, loading }: MetricsBarProps) {
 }
 
 function IterationTimeline({ items }: { items: VersionItem[] }) {
+  const isInvalidated = (v: VersionItem) =>
+    v.validation_status?.startsWith('INVALIDATED') || v.validation_status === 'INSUFFICIENT_SAMPLE'
   return (
     <div className="flex items-center gap-1">
       {items.map((v, i) => {
         const isActive = v.is_active
         const isCandidate = v.status === 'CANDIDATE'
         const isRejected = v.status === 'REJECTED'
-        const color = isActive ? '#00d8ff' : isCandidate ? '#8b7bff' : isRejected ? '#ff4d5e' : '#4a5670'
+        const invalidated = isInvalidated(v)
+        const color = invalidated ? '#ffb84d' : isActive ? '#00d8ff' : isCandidate ? '#8b7bff' : isRejected ? '#ff4d5e' : '#4a5670'
+        const subLabel = invalidated ? '⚠ 验证失效' : isActive ? 'ACTIVE' : isCandidate ? '候选' : isRejected ? '已否决' : '归档'
         return (
           <div key={v.version_tag} className="flex items-center gap-1">
             <div className="flex flex-col items-center">
@@ -614,8 +625,8 @@ function IterationTimeline({ items }: { items: VersionItem[] }) {
               >
                 {v.version_tag}
               </span>
-              <span className="mt-0.5 text-[10px] text-slate-500">
-                {isActive ? 'ACTIVE' : isCandidate ? '候选' : isRejected ? '已否决' : '归档'}
+              <span className="mt-0.5 text-[10px]" style={{ color: invalidated ? '#ffb84d' : '#64748b' }}>
+                {subLabel}
               </span>
             </div>
             {i < items.length - 1 && <ChevronRight size={12} className="text-slate-600" />}

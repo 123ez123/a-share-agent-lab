@@ -19,6 +19,11 @@ export type AgentVisualState =
   | 'ITERATION_REJECTED'
   | 'EMERGENCY_STOP'
   | 'ERROR'
+  | 'POINT_IN_TIME_CHECK'
+  | 'DATASET_EXPANDING'
+  | 'WALK_FORWARD_VALIDATING'
+  | 'INSUFFICIENT_SAMPLE'
+  | 'VALIDATION_INVALIDATED'
 
 export interface LabEvent {
   event_id: string

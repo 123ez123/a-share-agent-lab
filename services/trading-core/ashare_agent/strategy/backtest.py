@@ -49,6 +49,10 @@ class BacktestResult:
     equity_curve: List[float] = field(default_factory=list)
     status: str = "OK"
     reason: str = ""
+    # 样本充足性
+    sample_status: str = "OK"  # OK / INSUFFICIENT_SAMPLE
+    sample_count: int = 0  # 完整交易数
+    daily_return_count: int = 0  # 日收益序列长度
 
 
 def extract_executable_params(rules: Dict[str, Any]) -> Optional[Dict[str, float]]:
@@ -100,8 +104,13 @@ def run_backtest(
     min_commission: float = 5.0,
     stamp_duty: float = 0.0005,
     transfer_fee: float = 0.00001,
+    min_trades: int = 30,
 ) -> BacktestResult:
-    """在给定行情上按规则参数做确定性回测。"""
+    """在给定行情上按规则参数做确定性回测。
+
+    Sharpe/Sortino 基于连续的日净值收益序列计算（含空仓日），而非交易级收益。
+    样本不足（完整交易数 < min_trades）时返回 INSUFFICIENT_SAMPLE。
+    """
     if not bars:
         return BacktestResult(executable=False, status="NO_DATA", reason="无行情数据")
 
@@ -222,6 +231,9 @@ def run_backtest(
     # 换手率 = 累计成交额 / 初始资金
     turnover = (total_turnover_amount / initial_cash * 100) if initial_cash > 0 else 0.0
 
+    # 样本充足性：完整交易数不足时标记 INSUFFICIENT_SAMPLE
+    sample_status = "OK" if total_trades >= min_trades else "INSUFFICIENT_SAMPLE"
+
     return BacktestResult(
         executable=True,
         total_return_pct=round(total_return, 4),
@@ -237,4 +249,8 @@ def run_backtest(
         trade_count=total_trades,
         turnover_pct=round(turnover, 4),
         total_fee=round(total_fee, 2),
+        sample_status=sample_status,
+        sample_count=total_trades,
+        daily_return_count=len(daily_returns),
+        equity_curve=equity_curve,
     )

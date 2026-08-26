@@ -31,6 +31,9 @@ class StrategyVersion(BaseModel):
     updated_at: str
     author: str = "Agent-Learner"
     validation_metrics: Optional[Dict[str, Any]] = None
+    # 验证可信状态：VALID / INSUFFICIENT_SAMPLE / REQUIRES_HUMAN_LABELING / INVALIDATED_*
+    validation_status: Optional[str] = None
+    validation_note: Optional[str] = None
     is_active: bool = False
 
 
@@ -213,6 +216,16 @@ class StrategyVersionManager:
             trade_count=result.trade_count, total_fee=result.total_fee,
             recommendation=rec, explanation="真实回测结果",
         )
+
+    def invalidate_validations(self, reason: str = "存在qfq复权未来泄漏风险，且交易样本不足"):
+        """将所有已有验证结果的版本标记为失效，禁止其收益用于「迭代有效」结论。"""
+        status = "INVALIDATED_PENDING_POINT_IN_TIME_ADJUSTMENT"
+        for v in self.versions.values():
+            if v.validation_metrics is not None or v.validation_status is None:
+                v.validation_status = status
+                v.validation_note = reason
+                v.updated_at = datetime.now().isoformat()
+        self._save()
 
     def approve_version(self, version_id: str) -> StrategyVersion:
         """用户明确批准候选版本成为 active。"""
