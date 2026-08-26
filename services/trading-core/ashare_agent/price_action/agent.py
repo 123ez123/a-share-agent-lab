@@ -45,6 +45,8 @@ class PriceActionAgent:
         min_reward_risk_ratio: float = 1.5,
         min_warmup_bars: int = 250,
         forced_review_days: int = 60,
+        stop_buffer_pct: float = 0.005,
+        account_risk_per_trade: float = 0.005,
     ):
         self.structure = MarketStructureDetector()
         self.key_levels = KeyLevelDetector(zone_width_pct, min_reaction_count)
@@ -54,6 +56,8 @@ class PriceActionAgent:
         self.min_warmup_bars = min_warmup_bars
         self.min_reward_risk_ratio = min_reward_risk_ratio
         self.forced_review_days = forced_review_days
+        self.stop_buffer_pct = stop_buffer_pct
+        self.account_risk_per_trade = account_risk_per_trade
 
     def analyze(
         self,
@@ -100,13 +104,21 @@ class PriceActionAgent:
         # 盈利空间与风险（仅空仓买点或加仓时计算）
         if pos.state in ("FLAT", "LONG_AVAILABLE") and signal.type != "NONE" and signal.location_valid:
             entry = cur.close
-            stop = self._compute_stop(cur, supports, signal.type)
-            if stop and entry > stop:
-                ps = self.profit.analyze(entry, stop, resistances, supports)
-                analysis.stop_plan = {"price": stop, "invalidation_reason": signal.type}
-                analysis.target_plan = {"price": ps["target_price"], "key_level_id": ps["target_level_id"]}
-                analysis.reward_risk_ratio = ps["reward_risk_ratio"]
-                analysis.provisional_parameters_used.append("min_reward_risk_ratio")
+            invalidation, invalidation_reason = self._compute_invalidation(cur, supports, signal.type, visible_bars)
+            if invalidation:
+                # 结构止损 = 失效位置 × (1 - buffer)，buffer 是失效位置之外的缓冲，不以入场价为基准
+                stop = round(invalidation * (1 - self.stop_buffer_pct), 4)
+                if entry > stop:
+                    ps = self.profit.analyze(entry, stop, resistances, supports)
+                    analysis.stop_plan = {
+                        "price": stop,
+                        "invalidation_price": invalidation,
+                        "invalidation_reason": invalidation_reason,
+                    }
+                    analysis.target_plan = {"price": ps["target_price"], "key_level_id": ps["target_level_id"]}
+                    analysis.reward_risk_ratio = ps["reward_risk_ratio"]
+                    analysis.provisional_parameters_used.append("min_reward_risk_ratio")
+                    analysis.provisional_parameters_used.append("stop_buffer_pct")
 
         # 决策（持仓状态机）
         self._decide(analysis, structure, signal, vol, pos, cur, supports, resistances)
@@ -130,11 +142,61 @@ class PriceActionAgent:
                 best = lv
         return best
 
-    def _compute_stop(self, bar: BarData, supports: List[KeyLevel], signal_type: str) -> Optional[float]:
+    def _compute_invalidation(
+        self,
+        bar: BarData,
+        supports: List[KeyLevel],
+        signal_type: str,
+        bars: List[BarData],
+    ):
+        """按 Setup 类型计算结构失效位置（invalidation_price）与理由。
+
+        不以入场价为基准做固定百分比止损。结构失效位置来自价格行为本身。
+        """
+        # BULLISH_PINBAR：min(pinbar_low, support_zone_lower, nearest_confirmed_swing_low)
         if signal_type == "BULLISH_PINBAR":
-            return round(bar.low - bar.low * 0.005, 4)
-        if supports:
-            return round(supports[0].lower - supports[0].lower * 0.01, 4)
+            candidates = [bar.low]
+            if supports:
+                candidates.append(supports[0].lower)
+            swing_low = self._nearest_confirmed_swing_low(bars)
+            if swing_low:
+                candidates.append(swing_low)
+            invalidation = min(candidates)
+            return invalidation, "Pinbar低点/支撑区下沿/最近确认波段低点"
+
+        # FALSE_BREAK：假突破最低点之外
+        if signal_type == "FALSE_BREAK":
+            return bar.low, "假突破最低点"
+
+        # BREAKOUT：原压力区下沿 / 突破K线低点 / 突破前最近支撑
+        if signal_type == "BREAKOUT":
+            candidates = [bar.low]
+            if supports:
+                candidates.append(supports[0].lower)
+            invalidation = min(candidates)
+            return invalidation, "突破K线低点/原压力区下沿"
+
+        # RETEST：回踩低点 / 角色转换支撑下沿 / 最近波段低点
+        if signal_type == "RETEST":
+            candidates = [bar.low]
+            if supports:
+                candidates.append(supports[0].lower)
+            swing_low = self._nearest_confirmed_swing_low(bars)
+            if swing_low:
+                candidates.append(swing_low)
+            invalidation = min(candidates)
+            return invalidation, "回踩低点/角色转换支撑下沿/最近波段低点"
+
+        return None, "无结构失效位置"
+
+    def _nearest_confirmed_swing_low(self, bars: List[BarData]) -> Optional[float]:
+        """最近的已确认波段低点（pivot + 右侧确认）。"""
+        if len(bars) < 3:
+            return None
+        for i in range(len(bars) - 2, 0, -1):
+            b = bars[i]
+            if b.low <= bars[i - 1].low and b.low <= bars[i + 1].low:
+                return b.low
         return None
 
     def _decide(
@@ -157,15 +219,11 @@ class PriceActionAgent:
             return
 
         # ==== PENDING_ENTRY（订单未成交）====
+        # 订单挂起中，等待下一交易日撮合。取消与否由回放引擎根据跳空/风控判断，
+        # 不因「当前 bar 无新信号」就 CANCEL。
         if state == "PENDING_ENTRY":
-            # 次日跳空导致盈亏比失效 → CANCEL
-            if signal.type == "NONE" or not signal.location_valid:
-                analysis.action = "CANCEL"
-                analysis.reasons.append("订单未成交，条件变化，取消（PENDING_ENTRY）")
-                analysis.method_rule_ids.append("PF04")
-                return
             analysis.action = "HOLD"
-            analysis.reasons.append("订单挂起中，等待成交")
+            analysis.reasons.append("订单挂起中，等待下一交易日成交或取消")
             return
 
         # ==== LONG_T1_LOCKED（买入当日不可卖）====

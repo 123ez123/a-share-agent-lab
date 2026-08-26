@@ -1,0 +1,68 @@
+# A股裸K价格行为交易系统 V0.2（书本基础版）
+# 来源标记：PROVISIONAL_ENGINEERING_DEFAULT（非用户最终确认值）
+version: "PRICE_ACTION_V0_2_BOOK_BASE"
+status: "ACTIVE_FOR_TRAINING"
+live_trading: false
+
+pinbar:
+  min_rejection_wick_to_body: 2.0
+  close_location_min: 0.67
+  require_key_level: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+key_level:
+  min_confirmed_reactions: 2
+  zone_width_pct: 0.01
+  use_confirmed_pivots_only: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+volume:
+  lookback: 20
+  breakout_vs_median_min: 1.5
+  volume_is_confirmation_not_standalone_signal: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+profit_space:
+  minimum_reward_risk: 1.5
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+entry:
+  default_mode: SIGNAL_HIGH_BREAK
+  confirm_on_daily_close: true
+  execute_next_trading_day: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+stop:
+  type: STRUCTURE_INVALIDATION
+  buffer_pct: 0.005
+  fixed_cost_stop_disabled: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+risk:
+  account_risk_per_trade: 0.005
+  buy_lot_size: 100
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+pyramiding:
+  allow_only_when_profitable: true
+  first_add_fraction_of_initial: 0.50
+  second_add_fraction_of_initial: 0.25
+  never_average_down: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+reduce:
+  first_resistance_fraction: 0.50
+  require_bearish_confirmation: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+downtrend:
+  allow_support_bottom_fishing: false
+  require_structure_reversal: true
+  source: PROVISIONAL_ENGINEERING_DEFAULT
+
+holding:
+  normal_min_days: 10
+  normal_max_days: 60
+  force_exit_at_max: false
+  mandatory_review_at_max: true
+  source: USER_CONFIRMED

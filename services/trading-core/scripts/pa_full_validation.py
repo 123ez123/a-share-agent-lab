@@ -36,6 +36,13 @@ def main():
         agg.rejected_profit_space += st.rejected_profit_space
         agg.rejected_volume += st.rejected_volume
         agg.rejected_risk += st.rejected_risk
+        agg.raw_signal_count += st.raw_signal_count
+        agg.qualified_setup_count += st.qualified_setup_count
+        agg.order_created_count += st.order_created_count
+        agg.order_cancelled_count += st.order_cancelled_count
+        agg.order_expired_count += st.order_expired_count
+        agg.order_filled_count += st.order_filled_count
+        agg.watch_rejected_setup_count += st.watch_rejected_setup_count
 
     trades = agg.trades
     holding_days = [t.holding_days for t in trades]
@@ -55,6 +62,15 @@ def main():
         "total_complete_trades": len(trades),
         "setup_candidate_counts": dict(agg.setup_counts),
         "exit_reasons": dict(agg.exit_reasons),
+        "order_funnel": {
+            "raw_signal_count": agg.raw_signal_count,
+            "qualified_setup_count": agg.qualified_setup_count,
+            "order_created_count": agg.order_created_count,
+            "order_cancelled_count": agg.order_cancelled_count,
+            "order_expired_count": agg.order_expired_count,
+            "order_filled_count": agg.order_filled_count,
+            "watch_rejected_setup_count": agg.watch_rejected_setup_count,
+        },
         "rejected": {
             "profit_space": agg.rejected_profit_space,
             "volume": agg.rejected_volume,

@@ -37,6 +37,14 @@ class BacktestStats:
     trades: List[TradeRecord] = field(default_factory=list)
     setup_counts: Dict[str, int] = field(default_factory=dict)
     exit_reasons: Dict[str, int] = field(default_factory=dict)
+    # 订单漏斗（区分信号筛选 vs 真实订单撤销）
+    raw_signal_count: int = 0
+    qualified_setup_count: int = 0
+    order_created_count: int = 0
+    order_cancelled_count: int = 0
+    order_expired_count: int = 0
+    order_filled_count: int = 0
+    watch_rejected_setup_count: int = 0
     total_candidates: int = 0
     rejected_profit_space: int = 0
     rejected_volume: int = 0
@@ -107,6 +115,8 @@ def run_full_backtest(symbol: str, bars: List[BarData], agent: PriceActionAgent)
     tracker = PositionTracker()
     pending_entry_price = None
     pending_entry_stop = None
+    pending_entry_setup = None
+    pending_target = None
 
     for i in range(agent.min_warmup_bars, len(bars)):
         window = bars[: i + 1]
@@ -122,35 +132,47 @@ def run_full_backtest(symbol: str, bars: List[BarData], agent: PriceActionAgent)
 
         # ==== 状态机转换 ====
         if tracker.state == "FLAT":
-            if action == "BUY" and analysis.signal.location_valid:
-                stats.total_candidates += 1
+            # 原始信号计数
+            if analysis.signal.type != "NONE" and analysis.signal.location_valid:
+                stats.raw_signal_count += 1
+            if action == "BUY":
+                # 合格 setup 才创建订单
+                stats.qualified_setup_count += 1
                 stats.setup_counts[analysis.primary_setup or "NONE"] = stats.setup_counts.get(analysis.primary_setup or "NONE", 0) + 1
-                # 下一日成交（用下一根 bar 开盘，简化用当前收盘作为成交参考）
                 tracker.state = "PENDING_ENTRY"
+                stats.order_created_count += 1
                 pending_entry_price = cur.close
-                pending_entry_stop = analysis.stop_plan.get("price")
+                pending_entry_stop = analysis.stop_plan.get("invalidation_price") or analysis.stop_plan.get("price")
+                pending_entry_setup = analysis.primary_setup
+                pending_target = analysis.target_plan.get("price")
+            elif analysis.signal.type != "NONE":
+                # 有信号但被筛选（盈亏比不足/量能冲突等），不是订单撤销
+                stats.watch_rejected_setup_count += 1
 
         elif tracker.state == "PENDING_ENTRY":
-            if action == "CANCEL":
+            # 下一交易日撮合（引擎判断跳空/盈亏比，非 agent 输出 CANCEL）
+            fill_price = cur.open if prev else cur.close
+            gap_broken = pending_entry_price and fill_price > pending_entry_price * 1.03
+            if gap_broken:
                 tracker.reset()
+                stats.order_cancelled_count += 1
                 stats.action_counts["CANCEL"] = stats.action_counts.get("CANCEL", 0) + 1
+                stats.rejected_profit_space += 1
             else:
-                # 下一日成交
-                fill_price = cur.open if prev else cur.close
-                # 跳空破坏盈亏比（简化：开盘价高于计划入场价 3% 视为跳空失效）
-                if pending_entry_price and fill_price > pending_entry_price * 1.03:
-                    tracker.reset()
-                    stats.action_counts["CANCEL"] = stats.action_counts.get("CANCEL", 0) + 1
-                    stats.rejected_profit_space += 1
-                else:
-                    tracker.state = "LONG_T1_LOCKED"
-                    tracker.quantity = max(100, int(20000 / fill_price) // 100 * 100)
-                    tracker.average_cost = fill_price
-                    tracker.entry_date = cur.dt
-                    tracker.entry_price = fill_price
-                    tracker.entry_setup = analysis.primary_setup
-                    tracker.entry_invalidation = pending_entry_stop
-                    tracker.first_target = analysis.target_plan.get("price")
+                tracker.state = "LONG_T1_LOCKED"
+                stats.order_filled_count += 1
+                # 仓位按结构风险：risk_budget / (entry - stop)，向下取整100股
+                risk_budget = 100000 * agent.account_risk_per_trade
+                risk_per_share = max(fill_price - (pending_entry_stop or fill_price * 0.95), fill_price * 0.01)
+                raw_qty = int(risk_budget / risk_per_share)
+                qty = max(100, (raw_qty // 100) * 100)
+                tracker.quantity = qty
+                tracker.average_cost = fill_price
+                tracker.entry_date = cur.dt
+                tracker.entry_price = fill_price
+                tracker.entry_setup = pending_entry_setup
+                tracker.entry_invalidation = pending_entry_stop
+                tracker.first_target = pending_target
 
         elif tracker.state == "LONG_T1_LOCKED":
             # 次日进入可卖
