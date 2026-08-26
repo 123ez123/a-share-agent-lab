@@ -85,6 +85,17 @@ class HumanDecisionReq(BaseModel):
     position_pct: float = 0.30
     reason: str = "用户手动判断"
     limit_price: Optional[float] = None
+    # 价格行为决策详情（用户盲测训练）
+    setup: Optional[str] = None
+    support_zone: Optional[Dict[str, Any]] = None
+    resistance_zone: Optional[Dict[str, Any]] = None
+    invalidation_price: Optional[float] = None
+    entry_price: Optional[float] = None
+    stop_price: Optional[float] = None
+    target_price: Optional[float] = None
+    confidence: int = 50
+    notes: Optional[str] = None
+    drawings: Optional[List[Dict[str, Any]]] = None
 
 
 class CandidateStrategyReq(BaseModel):
@@ -528,7 +539,19 @@ async def submit_human_decision(req: HumanDecisionReq):
         episode_id=current_episode.episode_id,
     )
 
-    # 持久化决策（幂等）
+    # 持久化决策（幂等），details 保存用户价格行为决策详情
+    details = {
+        "setup": req.setup,
+        "support_zone": req.support_zone,
+        "resistance_zone": req.resistance_zone,
+        "invalidation_price": req.invalidation_price,
+        "entry_price": req.entry_price,
+        "stop_price": req.stop_price,
+        "target_price": req.target_price,
+        "notes": req.notes,
+        "drawings": req.drawings,
+        "visible_last_bar": cur_raw.dt,  # 用户提交时实际可见的最后一根K线
+    }
     repo.save_decision({
         "episode_id": current_episode.episode_id,
         "bar_time": cur_raw.dt,
@@ -537,13 +560,35 @@ async def submit_human_decision(req: HumanDecisionReq):
         "position_pct": req.position_pct,
         "order_type": intent.order_type.value,
         "limit_price": intent.limit_price,
-        "confidence": 100,
+        "confidence": req.confidence,
         "reasons": [req.reason],
         "rule_ids": ["MANUAL"],
         "strategy_version": active_strat.version_tag,
         "risk_passed": risk_res.passed,
         "risk_reason": risk_res.reason,
+        "details": details,
     })
+
+    # 用户提交后才返回 Agent 同时点判断（避免影响用户首次判断）
+    agent_judgment = None
+    if active_strat.name == "PRICE_ACTION_V0_2":
+        from ashare_agent.price_action.models import PositionContext
+        pa_bars = current_episode.adjusted_bars
+        pa_pos = PositionContext(state="FLAT")
+        pa = price_action_agent.analyze(pa_bars, pa_pos)
+        agent_judgment = {
+            "action": pa.action,
+            "market_structure": pa.market_structure.type,
+            "signal": pa.signal.type,
+            "primary_setup": pa.primary_setup,
+            "support_zones": [{"lower": z.lower, "upper": z.upper} for z in pa.support_zones[:3]],
+            "resistance_zones": [{"lower": z.lower, "upper": z.upper} for z in pa.resistance_zones[:3]],
+            "stop_plan": pa.stop_plan,
+            "target_plan": pa.target_plan,
+            "reward_risk_ratio": pa.reward_risk_ratio,
+            "method_rule_ids": pa.method_rule_ids,
+            "reasons": pa.reasons,
+        }
 
     if not risk_res.passed:
         await _emit_and_persist(
@@ -571,6 +616,7 @@ async def submit_human_decision(req: HumanDecisionReq):
         "risk_decision": risk_res,
         "account": broker.get_account(),
         "positions": broker.get_positions(),
+        "agent_judgment": agent_judgment,
     }
 
 

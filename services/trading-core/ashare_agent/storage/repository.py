@@ -68,9 +68,14 @@ class TrainingRepository:
                     input_hash TEXT,
                     risk_passed INTEGER,
                     risk_reason TEXT,
+                    details TEXT,
                     created_at TEXT
                 )
             """)
+            # 迁移：旧表补 details 列（用户价格行为决策详情）
+            cols = [r[1] for r in c.execute("PRAGMA table_info(decisions)").fetchall()]
+            if "details" not in cols:
+                c.execute("ALTER TABLE decisions ADD COLUMN details TEXT")
             c.execute("""
                 CREATE TABLE IF NOT EXISTS agent_reviews (
                     review_id TEXT PRIMARY KEY,
@@ -179,8 +184,8 @@ class TrainingRepository:
                 INSERT OR IGNORE INTO decisions
                 (decision_id, episode_id, bar_time, actor, action, position_pct, order_type,
                  limit_price, confidence, reasons, rule_ids, strategy_version, model_name,
-                 prompt_version, input_hash, risk_passed, risk_reason, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 prompt_version, input_hash, risk_passed, risk_reason, details, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 decision["decision_id"], decision.get("episode_id"), decision.get("bar_time"),
                 decision.get("actor"), decision.get("action"), decision.get("position_pct"),
@@ -190,6 +195,7 @@ class TrainingRepository:
                 decision.get("strategy_version"), decision.get("model_name"),
                 decision.get("prompt_version"), decision.get("input_hash"),
                 decision.get("risk_passed"), decision.get("risk_reason"),
+                json.dumps(decision.get("details", {}), ensure_ascii=False),
                 decision.get("created_at", datetime.now().isoformat()),
             ))
             conn.commit()
@@ -206,6 +212,10 @@ class TrainingRepository:
         for r in rows:
             r["reasons"] = json.loads(r["reasons"] or "[]")
             r["rule_ids"] = json.loads(r["rule_ids"] or "[]")
+            try:
+                r["details"] = json.loads(r.get("details") or "{}")
+            except (json.JSONDecodeError, TypeError):
+                r["details"] = {}
         return rows
 
     # ------------------------------------------------------------------

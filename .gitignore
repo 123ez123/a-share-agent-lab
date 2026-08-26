@@ -70,3 +70,5 @@ upstream/
 **/data/revalidation_report.json
 **/data/pa_history_report.json
 **/data/pa_full_report.json
+**/data/test_pa_*.json
+**/data/test_human*.db
