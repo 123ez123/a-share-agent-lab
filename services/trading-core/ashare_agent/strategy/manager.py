@@ -26,7 +26,7 @@ class StrategyVersion(BaseModel):
     name: str
     description: str
     rules: Dict[str, Any]
-    status: str = "CANDIDATE"  # ACTIVE, CANDIDATE, REJECTED, ARCHIVED
+    status: str = "CANDIDATE"  # 兼容旧字段
     created_at: str
     updated_at: str
     author: str = "Agent-Learner"
@@ -35,6 +35,23 @@ class StrategyVersion(BaseModel):
     validation_status: Optional[str] = None
     validation_note: Optional[str] = None
     is_active: bool = False
+    # 候选策略生命周期状态机
+    lifecycle_status: str = "DRAFT"
+
+
+# 生命周期状态机允许的跳转
+LIFECYCLE_TRANSITIONS = {
+    "DRAFT": {"PENDING_USER_APPROVAL", "REJECTED"},
+    "PENDING_USER_APPROVAL": {"USER_APPROVED_PENDING_VALIDATION", "REJECTED"},
+    "USER_APPROVED_PENDING_VALIDATION": {"VALIDATION_RUNNING", "REJECTED"},
+    "VALIDATION_RUNNING": {"VALIDATED", "VALIDATION_FAILED"},
+    "VALIDATION_FAILED": {"USER_APPROVED_PENDING_VALIDATION", "REJECTED"},
+    "VALIDATED": {"READY_FOR_ACTIVATION", "REJECTED"},
+    "READY_FOR_ACTIVATION": {"ACTIVE_FOR_TRAINING", "REJECTED"},
+    "ACTIVE_FOR_TRAINING": {"ARCHIVED"},
+    "ARCHIVED": set(),
+    "REJECTED": set(),
+}
 
 
 class ValidationReport(BaseModel):
@@ -139,6 +156,7 @@ class StrategyVersionManager:
             validation_metrics=None,
             validation_status="ACTIVE_FOR_TRAINING",
             validation_note="可用于历史训练，尚未证明可盈利，禁止真实交易",
+            lifecycle_status="ACTIVE_FOR_TRAINING",
         )
         self.versions[v01.version_id] = v01
         self._save()
@@ -176,6 +194,7 @@ class StrategyVersionManager:
             created_at=datetime.now().isoformat(),
             updated_at=datetime.now().isoformat(),
             is_active=False,
+            lifecycle_status="PENDING_USER_APPROVAL",
         )
         self.versions[cand_id] = cand
         self._save()
@@ -265,28 +284,71 @@ class StrategyVersionManager:
                 v.updated_at = datetime.now().isoformat()
         self._save()
 
-    def approve_version(self, version_id: str) -> StrategyVersion:
-        """用户明确批准候选版本成为 active。"""
+    def _transition(self, version_id: str, target_status: str, note: str = "") -> StrategyVersion:
+        """状态机跳转：校验合法性，非法跳转抛 ValueError（后端 409）。"""
         target = self.versions.get(version_id)
         if not target:
             raise ValueError(f"Version {version_id} not found.")
+        allowed = LIFECYCLE_TRANSITIONS.get(target.lifecycle_status, set())
+        if target_status not in allowed:
+            raise ValueError(
+                f"非法状态跳转: {target.lifecycle_status} -> {target_status}，当前仅允许 {sorted(allowed)}"
+            )
+        target.lifecycle_status = target_status
+        target.updated_at = datetime.now().isoformat()
+        if note:
+            target.description += f" [{note}]"
+        self._save()
+        return target
 
+    def approve_version(self, version_id: str) -> StrategyVersion:
+        """第一次批准：只进入 USER_APPROVED_PENDING_VALIDATION，绝不修改 active。"""
+        return self._transition(version_id, "USER_APPROVED_PENDING_VALIDATION", "用户首次批准，待验证")
+
+    def start_validation(self, version_id: str) -> StrategyVersion:
+        """开始验证。"""
+        return self._transition(version_id, "VALIDATION_RUNNING", "验证中")
+
+    def complete_validation(self, version_id: str, passed: bool) -> StrategyVersion:
+        """验证完成。"""
+        return self._transition(version_id, "VALIDATED" if passed else "VALIDATION_FAILED",
+                                "验证通过" if passed else "验证失败")
+
+    def mark_ready_for_activation(self, version_id: str) -> StrategyVersion:
+        """满足晋级门槛，标记可激活。"""
+        return self._transition(version_id, "READY_FOR_ACTIVATION", "满足晋级门槛")
+
+    def activate_for_training(self, version_id: str) -> StrategyVersion:
+        """第二次明确激活：新版本 ACTIVE_FOR_TRAINING，旧 active 进入 ARCHIVED。"""
+        target = self.versions.get(version_id)
+        if not target:
+            raise ValueError(f"Version {version_id} not found.")
+        # 必须已通过验证且标记可激活
+        if target.lifecycle_status not in ("VALIDATED", "READY_FOR_ACTIVATION"):
+            raise ValueError(f"版本未验证通过，不能激活（当前 {target.lifecycle_status}）")
+
+        # 旧 active 归档
         for v in self.versions.values():
-            v.is_active = False
-            if v.status == "ACTIVE":
+            if v.is_active and v.version_id != version_id:
+                v.is_active = False
+                v.lifecycle_status = "ARCHIVED"
                 v.status = "ARCHIVED"
 
-        target.status = "ACTIVE"
         target.is_active = True
+        target.status = "ACTIVE"
+        target.lifecycle_status = "ACTIVE_FOR_TRAINING"
+        target.validation_status = "ACTIVE_FOR_TRAINING"
+        target.validation_note = "NOT_VALIDATED_FOR_LIVE_TRADING"
         target.updated_at = datetime.now().isoformat()
         self._save()
         return target
 
     def reject_version(self, version_id: str, reason: str = "") -> StrategyVersion:
+        """拒绝候选：进入 REJECTED 终态，保留历史记录，不删除。"""
         target = self.versions.get(version_id)
         if not target:
             raise ValueError(f"Version {version_id} not found.")
-
+        target.lifecycle_status = "REJECTED"
         target.status = "REJECTED"
         target.description += f" [已拒绝: {reason}]"
         target.updated_at = datetime.now().isoformat()

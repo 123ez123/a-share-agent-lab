@@ -1,0 +1,647 @@
+{
+  "strat_v1_0": {
+    "version_id": "strat_v1_0",
+    "parent_version_id": null,
+    "version_tag": "V1.0",
+    "name": "DEMO_BASELINE_STRATEGY",
+    "description": "演示基线策略（不代表用户真实交易方法，未配置规则标记为UNCONFIGURED）",
+    "rules": {
+      "MR01": {
+        "name": "顺势原则",
+        "enabled": true,
+        "condition": "UNCONFIGURED"
+      },
+      "EN01": {
+        "name": "低吸突破",
+        "enabled": true,
+        "condition": "UNCONFIGURED",
+        "position_limit_pct": 0.3
+      },
+      "EX01": {
+        "name": "硬性止损",
+        "enabled": true,
+        "stop_loss_pct": 0.07
+      },
+      "EX02": {
+        "name": "移动止盈",
+        "enabled": true,
+        "take_profit_pct": 0.15
+      },
+      "PS01": {
+        "name": "仓位上限",
+        "enabled": true,
+        "position_limit_pct": 0.3
+      },
+      "RK01": {
+        "name": "T+1铁律",
+        "enabled": true
+      }
+    },
+    "status": "ARCHIVED",
+    "created_at": "2026-08-27T00:18:47.823351",
+    "updated_at": "2026-08-27T00:18:47.823351",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "DRAFT"
+  },
+  "strat_price_action_v0_1": {
+    "version_id": "strat_price_action_v0_1",
+    "parent_version_id": null,
+    "version_tag": "V0.1-PA",
+    "name": "PRICE_ACTION_V0_1",
+    "description": "A股裸K价格行为交易系统 V0.1（基于公开价格行为框架，结合用户交易习惯）",
+    "rules": {
+      "PA00": {
+        "name": "价格行为优先",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "裸K/成交量/关键位为主，MA/MACD/KDJ/RSI 不作为核心"
+      },
+      "PA01": {
+        "name": "位置比形态重要",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "结构→关键位→信号→成交量→空间→风险→入场"
+      },
+      "PA02": {
+        "name": "关键位是区域",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "关键位用价格区间表示，非精确单价"
+      },
+      "PA03": {
+        "name": "没有空间不交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PA04": {
+        "name": "风险先于收益",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PA05": {
+        "name": "只做可解释交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "MR01": {
+        "name": "上涨结构",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "HH+HL"
+      },
+      "MR02": {
+        "name": "下跌结构",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "LH+LL，不主动抄底"
+      },
+      "MR03": {
+        "name": "震荡结构",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "MR04": {
+        "name": "结构不清晰",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "WATCH"
+      },
+      "KL01": {
+        "name": "水平支撑",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "KL02": {
+        "name": "水平压力",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "KL03": {
+        "name": "关键位强度",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "KL04": {
+        "name": "确认波段点无未来数据",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "pivot_time + confirmation_bars <= current_time"
+      },
+      "KL05": {
+        "name": "关键位证据",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "SG01": {
+        "name": "看涨Pinbar",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "SG02": {
+        "name": "位置无效Pinbar",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "SG03": {
+        "name": "假突破支撑后收回",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "SG04": {
+        "name": "突破压力",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "SG05": {
+        "name": "突破回踩",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "SG06": {
+        "name": "组合反转信号",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "SG07": {
+        "name": "看跌信号",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "desc": "用于禁止开仓/减仓"
+      },
+      "VL01": {
+        "name": "支撑拒绝成交量",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "VL02": {
+        "name": "突破成交量",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "volume_multiplier": 1.5
+      },
+      "VL03": {
+        "name": "回踩成交量",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "VL04": {
+        "name": "量价冲突",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PF01": {
+        "name": "下一目标关键位",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PF02": {
+        "name": "风险空间",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PF03": {
+        "name": "盈亏比",
+        "source": "BOOK_BASE",
+        "enabled": true,
+        "min_reward_risk_ratio": 1.5
+      },
+      "PF04": {
+        "name": "大幅跳空",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EN01": {
+        "name": "日K收盘确认",
+        "source": "USER_CONFIRMED",
+        "enabled": true
+      },
+      "EN02": {
+        "name": "下一交易日执行",
+        "source": "USER_CONFIRMED",
+        "enabled": true
+      },
+      "EN03": {
+        "name": "Pinbar入场",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EN04": {
+        "name": "突破入场",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EN05": {
+        "name": "突破回踩入场",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EN06": {
+        "name": "T+1",
+        "source": "USER_CONFIRMED",
+        "enabled": true
+      },
+      "EX01": {
+        "name": "结构止损",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EX02": {
+        "name": "跌破支撑",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EX03": {
+        "name": "压力区看跌拒绝",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EX04": {
+        "name": "盈利目标",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "EX05": {
+        "name": "持仓时间10-60日",
+        "source": "USER_CONFIRMED",
+        "enabled": true,
+        "typical_min_days": 10,
+        "typical_max_days": 60
+      },
+      "EX06": {
+        "name": "退出下一交易日执行",
+        "source": "USER_CONFIRMED",
+        "enabled": true
+      },
+      "PS01": {
+        "name": "初始仓位",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PY01": {
+        "name": "只对盈利加仓",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PY02": {
+        "name": "禁止亏损摊平",
+        "source": "USER_CONFIRMED",
+        "enabled": true
+      },
+      "PY03": {
+        "name": "递减加仓",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "PY04": {
+        "name": "重新计算总风险",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT01": {
+        "name": "信号不在关键位不交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT02": {
+        "name": "上方压力太近不交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT03": {
+        "name": "盈亏比不足不交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT04": {
+        "name": "结构混乱不交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT05": {
+        "name": "下跌加速不抄底",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT06": {
+        "name": "突破无收盘确认不交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT07": {
+        "name": "跳空破坏计划不追高",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT08": {
+        "name": "止损过大不掩盖风险",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT09": {
+        "name": "不因怕错过取消风控",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT10": {
+        "name": "不机械加仓亏损仓",
+        "source": "USER_CONFIRMED",
+        "enabled": true
+      },
+      "NT11": {
+        "name": "停牌涨停不假设成交",
+        "source": "BOOK_BASE",
+        "enabled": true
+      },
+      "NT12": {
+        "name": "不可解释不交易",
+        "source": "BOOK_BASE",
+        "enabled": true
+      }
+    },
+    "status": "ACTIVE",
+    "created_at": "2026-08-27T00:18:47.824349",
+    "updated_at": "2026-08-27T00:18:48.910557",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": "ACTIVE_FOR_TRAINING",
+    "validation_note": "可用于历史训练，尚未证明可盈利，禁止真实交易",
+    "is_active": true,
+    "lifecycle_status": "ARCHIVED"
+  },
+  "strat_bde55577": {
+    "version_id": "strat_bde55577",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.2",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证]",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:47.825969",
+    "updated_at": "2026-08-27T00:18:47.826496",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "USER_APPROVED_PENDING_VALIDATION"
+  },
+  "strat_1034833f": {
+    "version_id": "strat_1034833f",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.3",
+    "name": "候选",
+    "description": "desc",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:47.829708",
+    "updated_at": "2026-08-27T00:18:47.829708",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "PENDING_USER_APPROVAL"
+  },
+  "strat_76f3139e": {
+    "version_id": "strat_76f3139e",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.4",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证] [验证中] [验证失败]",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:47.831672",
+    "updated_at": "2026-08-27T00:18:47.834359",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "VALIDATION_FAILED"
+  },
+  "strat_7d9e4681": {
+    "version_id": "strat_7d9e4681",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.5",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证] [验证中] [验证通过] [满足晋级门槛]",
+    "rules": {},
+    "status": "ARCHIVED",
+    "created_at": "2026-08-27T00:18:47.837347",
+    "updated_at": "2026-08-27T00:18:47.842339",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": "ACTIVE_FOR_TRAINING",
+    "validation_note": "NOT_VALIDATED_FOR_LIVE_TRADING",
+    "is_active": false,
+    "lifecycle_status": "ARCHIVED"
+  },
+  "strat_13d7f837": {
+    "version_id": "strat_13d7f837",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.6",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证]",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:47.844333",
+    "updated_at": "2026-08-27T00:18:47.845326",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "USER_APPROVED_PENDING_VALIDATION"
+  },
+  "strat_65486a83": {
+    "version_id": "strat_65486a83",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.7",
+    "name": "候选1",
+    "description": "desc [用户首次批准，待验证] [验证中] [验证通过] [满足晋级门槛]",
+    "rules": {},
+    "status": "ARCHIVED",
+    "created_at": "2026-08-27T00:18:47.848491",
+    "updated_at": "2026-08-27T00:18:47.853478",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": "ACTIVE_FOR_TRAINING",
+    "validation_note": "NOT_VALIDATED_FOR_LIVE_TRADING",
+    "is_active": false,
+    "lifecycle_status": "ARCHIVED"
+  },
+  "strat_529ffc01": {
+    "version_id": "strat_529ffc01",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.8",
+    "name": "候选2",
+    "description": "desc",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:47.849489",
+    "updated_at": "2026-08-27T00:18:47.849489",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "PENDING_USER_APPROVAL"
+  },
+  "strat_9e474ea2": {
+    "version_id": "strat_9e474ea2",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.9",
+    "name": "候选",
+    "description": "desc [已拒绝: 用户拒绝]",
+    "rules": {},
+    "status": "REJECTED",
+    "created_at": "2026-08-27T00:18:47.856476",
+    "updated_at": "2026-08-27T00:18:47.857469",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "REJECTED"
+  },
+  "strat_129c2d1e": {
+    "version_id": "strat_129c2d1e",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.10",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证]",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:48.868169",
+    "updated_at": "2026-08-27T00:18:48.869166",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "USER_APPROVED_PENDING_VALIDATION"
+  },
+  "strat_0b256248": {
+    "version_id": "strat_0b256248",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.11",
+    "name": "候选",
+    "description": "desc",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:48.873157",
+    "updated_at": "2026-08-27T00:18:48.873157",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "PENDING_USER_APPROVAL"
+  },
+  "strat_af1cb1b2": {
+    "version_id": "strat_af1cb1b2",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.12",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证] [验证中] [验证失败]",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:48.878143",
+    "updated_at": "2026-08-27T00:18:48.881136",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "VALIDATION_FAILED"
+  },
+  "strat_300fa890": {
+    "version_id": "strat_300fa890",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.13",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证] [验证中] [验证通过] [满足晋级门槛]",
+    "rules": {},
+    "status": "ARCHIVED",
+    "created_at": "2026-08-27T00:18:48.885126",
+    "updated_at": "2026-08-27T00:18:48.891749",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": "ACTIVE_FOR_TRAINING",
+    "validation_note": "NOT_VALIDATED_FOR_LIVE_TRADING",
+    "is_active": false,
+    "lifecycle_status": "ARCHIVED"
+  },
+  "strat_24093145": {
+    "version_id": "strat_24093145",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.14",
+    "name": "候选",
+    "description": "desc [用户首次批准，待验证]",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:48.895816",
+    "updated_at": "2026-08-27T00:18:48.896813",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "USER_APPROVED_PENDING_VALIDATION"
+  },
+  "strat_68dda15d": {
+    "version_id": "strat_68dda15d",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.15",
+    "name": "候选1",
+    "description": "desc [用户首次批准，待验证] [验证中] [验证通过] [满足晋级门槛]",
+    "rules": {},
+    "status": "ACTIVE",
+    "created_at": "2026-08-27T00:18:48.900800",
+    "updated_at": "2026-08-27T00:18:48.907781",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": "ACTIVE_FOR_TRAINING",
+    "validation_note": "NOT_VALIDATED_FOR_LIVE_TRADING",
+    "is_active": true,
+    "lifecycle_status": "ACTIVE_FOR_TRAINING"
+  },
+  "strat_7c78fd2b": {
+    "version_id": "strat_7c78fd2b",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.16",
+    "name": "候选2",
+    "description": "desc",
+    "rules": {},
+    "status": "CANDIDATE",
+    "created_at": "2026-08-27T00:18:48.901798",
+    "updated_at": "2026-08-27T00:18:48.901798",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "PENDING_USER_APPROVAL"
+  },
+  "strat_d94d63bb": {
+    "version_id": "strat_d94d63bb",
+    "parent_version_id": "V0.1-PA",
+    "version_tag": "V1.17",
+    "name": "候选",
+    "description": "desc [已拒绝: 用户拒绝]",
+    "rules": {},
+    "status": "REJECTED",
+    "created_at": "2026-08-27T00:18:48.911555",
+    "updated_at": "2026-08-27T00:18:48.913550",
+    "author": "Agent-Learner",
+    "validation_metrics": null,
+    "validation_status": null,
+    "validation_note": null,
+    "is_active": false,
+    "lifecycle_status": "REJECTED"
+  }
+}

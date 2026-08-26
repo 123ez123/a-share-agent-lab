@@ -76,8 +76,13 @@ def test_active_isolation_after_approve():
     m.init_price_action_v0_1()
     active_before = m.get_active_strategy().version_id
     cand = m.create_candidate("候选", "desc", {})
-    # 批准前 active 不变
-    assert m.get_active_strategy().version_id == active_before
+    # 第一次批准后 active 仍不变（只进入待验证）
     m.approve_version(cand.version_id)
-    # 批准后 active 切换
+    assert m.get_active_strategy().version_id == active_before
+    assert cand.lifecycle_status == "USER_APPROVED_PENDING_VALIDATION" or cand.lifecycle_status in ("USER_APPROVED_PENDING_VALIDATION",)
+    # 验证通过 + 第二次激活后才切换
+    m.start_validation(cand.version_id)
+    m.complete_validation(cand.version_id, True)
+    m.mark_ready_for_activation(cand.version_id)
+    m.activate_for_training(cand.version_id)
     assert m.get_active_strategy().version_id == cand.version_id

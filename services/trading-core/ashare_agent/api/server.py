@@ -957,16 +957,56 @@ async def walk_forward_strategy(version_id: str):
 
 @app.post("/api/strategies/{version_id}/approve")
 async def approve_strategy(version_id: str):
-    strat = strategy_manager.approve_version(version_id)
+    """第一次批准：只进入 USER_APPROVED_PENDING_VALIDATION，绝不修改 active。"""
+    try:
+        strat = strategy_manager.approve_version(version_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    await _emit_and_persist(
+        episode_id="",
+        agent="system",
+        state=AgentState.VALIDATING_CANDIDATE,
+        message=f"候选 {strat.version_tag} 已获用户首次批准，进入待验证状态（active 未改变）",
+        strategy_version=strat.version_tag,
+        severity="info",
+    )
+    return {"version_tag": strat.version_tag, "lifecycle_status": strat.lifecycle_status, "active_unchanged": True}
+
+
+@app.post("/api/strategies/{version_id}/start-validation")
+async def start_validation(version_id: str):
+    try:
+        strat = strategy_manager.start_validation(version_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"version_tag": strat.version_tag, "lifecycle_status": strat.lifecycle_status}
+
+
+@app.post("/api/strategies/{version_id}/complete-validation")
+async def complete_validation(version_id: str, passed: bool = True):
+    try:
+        strat = strategy_manager.complete_validation(version_id, passed)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"version_tag": strat.version_tag, "lifecycle_status": strat.lifecycle_status}
+
+
+@app.post("/api/strategies/{version_id}/activate")
+async def activate_strategy(version_id: str):
+    """第二次明确激活：只有验证通过且满足门槛才能 ACTIVE_FOR_TRAINING。"""
+    try:
+        strat = strategy_manager.activate_for_training(version_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     await _emit_and_persist(
         episode_id="",
         agent="system",
         state=AgentState.ITERATION_ACCEPTED,
-        message=f"用户已批准升级策略！当前生效策略已更新为 {strat.version_tag}",
+        message=f"候选 {strat.version_tag} 已激活用于训练（NOT_VALIDATED_FOR_LIVE_TRADING）",
         strategy_version=strat.version_tag,
         severity="success",
     )
-    return strat
+    return {"version_tag": strat.version_tag, "lifecycle_status": strat.lifecycle_status}
 
 
 @app.post("/api/strategies/{version_id}/reject")
@@ -976,7 +1016,7 @@ async def reject_strategy(version_id: str, reason: str = "用户手动拒绝"):
         episode_id="",
         agent="system",
         state=AgentState.ITERATION_REJECTED,
-        message=f"候选策略 {strat.version_tag} 已被用户否决，系统维持当前基线不变",
+        message=f"候选策略 {strat.version_tag} 已被用户否决，进入 REJECTED 终态（保留历史）",
         strategy_version=strat.version_tag,
         severity="warning",
     )

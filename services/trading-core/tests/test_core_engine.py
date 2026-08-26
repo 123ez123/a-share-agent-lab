@@ -150,6 +150,12 @@ def test_strategy_version_isolation():
     assert report.executable is False  # 空规则 → 不可执行，需人工标注
     assert manager.get_active_strategy().version_id == active.version_id
 
-    # Explicit approve
+    # 第一次批准不切 active
     manager.approve_version(cand.version_id)
+    assert manager.get_active_strategy().version_id == active.version_id
+    # 验证通过 → 标记可激活 → 第二次明确激活
+    manager.start_validation(cand.version_id)
+    manager.complete_validation(cand.version_id, True)
+    manager.mark_ready_for_activation(cand.version_id)
+    manager.activate_for_training(cand.version_id)
     assert manager.get_active_strategy().version_id == cand.version_id
