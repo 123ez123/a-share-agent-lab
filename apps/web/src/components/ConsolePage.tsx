@@ -301,27 +301,35 @@ interface ControlBarProps {
   onStart: () => void
   onStep: (n: number) => void
   onAutoplay: () => void
-  onBuy: () => void
-  onSell: () => void
+  onAction: (action: string) => void
   onAgent: () => void
   hasEpisode: boolean
   isStarting: boolean
   isAutoplaying: boolean
   isAgentBusy: boolean
+  isHumanBusy: boolean
 }
 
 function ControlBar({
   onStart,
   onStep,
   onAutoplay,
-  onBuy,
-  onSell,
+  onAction,
   onAgent,
   hasEpisode,
   isStarting,
   isAutoplaying,
   isAgentBusy,
+  isHumanBusy,
 }: ControlBarProps) {
+  const humanActions: { action: string; label: string; tone: 'buy' | 'sell' | 'ai' | 'neutral' }[] = [
+    { action: 'WATCH', label: '观望', tone: 'neutral' },
+    { action: 'BUY', label: '买入', tone: 'buy' },
+    { action: 'HOLD', label: '持有', tone: 'neutral' },
+    { action: 'ADD', label: '加仓', tone: 'buy' },
+    { action: 'REDUCE', label: '减仓', tone: 'sell' },
+    { action: 'SELL', label: '卖出', tone: 'sell' },
+  ]
   return (
     <div className="lab-panel flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
       {/* 回放控制 */}
@@ -344,14 +352,13 @@ function ControlBar({
         </ControlButton>
       </div>
 
-      {/* 交易操作 */}
-      <div className="flex items-center gap-2">
-        <TradeButton onClick={onBuy} disabled={!hasEpisode} tone="buy">
-          买入 30%
-        </TradeButton>
-        <TradeButton onClick={onSell} disabled={!hasEpisode} tone="sell">
-          卖出全部
-        </TradeButton>
+      {/* 用户交易动作（完整状态机动作） */}
+      <div className="flex items-center gap-1.5">
+        {humanActions.map((a) => (
+          <TradeButton key={a.action} onClick={() => onAction(a.action)} disabled={!hasEpisode || isHumanBusy} tone={a.tone === 'neutral' ? 'ai' : a.tone}>
+            {a.label}
+          </TradeButton>
+        ))}
         <TradeButton onClick={onAgent} disabled={!hasEpisode || isAgentBusy} tone="ai">
           <Bot size={13} />
           {isAgentBusy ? 'AI 分析中…' : '让 AI 分析'}
@@ -643,6 +650,17 @@ export function ConsolePage() {
   const [warmupLen, setWarmupLen] = useState(120)
   const [keyLevels, setKeyLevels] = useState<any[]>([])
   const [signalMarkers, setSignalMarkers] = useState<any[]>([])
+  // 用户决策表单 state
+  const [isHumanBusy, setIsHumanBusy] = useState(false)
+  const [decisionReason, setDecisionReason] = useState('')
+  const [decisionSetup, setDecisionSetup] = useState('')
+  const [decisionInvalidation, setDecisionInvalidation] = useState<number | null>(null)
+  const [decisionEntry, setDecisionEntry] = useState<number | null>(null)
+  const [decisionStop, setDecisionStop] = useState<number | null>(null)
+  const [decisionTarget, setDecisionTarget] = useState<number | null>(null)
+  const [decisionConfidence, setDecisionConfidence] = useState(50)
+  const [agentJudgment, setAgentJudgment] = useState<any>(null)
+  const [humanFeedback, setHumanFeedback] = useState<string>('')
   const [hasEpisode, setHasEpisode] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
   const [isAutoplaying, setIsAutoplaying] = useState(false)
@@ -784,20 +802,39 @@ export function ConsolePage() {
     }
   }, [])
 
-  const handleHuman = async (action: 'BUY' | 'SELL') => {
+  const handleHuman = async (action: string) => {
+    setIsHumanBusy(true)
     try {
-      await fetch(`${API}/api/decisions/human`, {
+      const res = await fetch(`${API}/api/decisions/human`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action,
-          position_pct: action === 'BUY' ? 0.3 : 1.0,
-          reason: action === 'BUY' ? '用户控制台手动买入' : '用户控制台手动卖出',
+          position_pct: action === 'BUY' ? 0.2 : action === 'ADD' ? 0.1 : action === 'REDUCE' ? 0.5 : 1.0,
+          reason: decisionReason || `用户控制台${action}`,
+          setup: decisionSetup || undefined,
+          invalidation_price: decisionInvalidation || undefined,
+          entry_price: decisionEntry || undefined,
+          stop_price: decisionStop || undefined,
+          target_price: decisionTarget || undefined,
+          confidence: decisionConfidence,
         }),
       })
+      const data = await res.json().catch(() => null)
+      // 显示 Agent 同时点判断（用户提交后才返回）
+      if (data?.agent_judgment) {
+        setAgentJudgment(data.agent_judgment)
+      }
+      if (data?.risk_decision && !data.risk_decision.passed) {
+        setHumanFeedback(data.risk_decision.reason)
+      } else {
+        setHumanFeedback(action === 'WATCH' ? '已记录观望' : `${action} 已提交`)
+      }
       fetchAccount()
     } catch {
-      /* ignore */
+      setHumanFeedback('请求失败：后端未启动或网络错误')
+    } finally {
+      setIsHumanBusy(false)
     }
   }
 
@@ -862,14 +899,79 @@ export function ConsolePage() {
             onStart={handleStart}
             onStep={handleStep}
             onAutoplay={toggleAutoplay}
-            onBuy={() => handleHuman('BUY')}
-            onSell={() => handleHuman('SELL')}
+            onAction={handleHuman}
             onAgent={handleAgent}
             hasEpisode={hasEpisode}
             isStarting={isStarting}
             isAutoplaying={isAutoplaying}
             isAgentBusy={isAgentBusy}
+            isHumanBusy={isHumanBusy}
           />
+          {/* 用户决策表单 + Agent 对比 */}
+          <div className="lab-panel px-3 py-2.5">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] text-slate-500">主 Setup</label>
+                <select
+                  value={decisionSetup}
+                  onChange={(e) => setDecisionSetup(e.target.value)}
+                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[12px] text-slate-200"
+                >
+                  <option value="">— 选择 —</option>
+                  <option value="BULLISH_PINBAR">看涨 Pinbar</option>
+                  <option value="FALSE_BREAK">假突破收回</option>
+                  <option value="BREAKOUT">压力突破</option>
+                  <option value="RETEST">突破回踩</option>
+                  <option value="COMBINATION">组合信号</option>
+                  <option value="NONE">无信号</option>
+                </select>
+              </div>
+              <div className="flex flex-1 flex-col gap-1">
+                <label className="text-[11px] text-slate-500">判断理由</label>
+                <input
+                  value={decisionReason}
+                  onChange={(e) => setDecisionReason(e.target.value)}
+                  placeholder="例如：支撑区看涨Pinbar + 放量收回"
+                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[12px] text-slate-200"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] text-slate-500">结构失效价</label>
+                <input
+                  type="number"
+                  value={decisionInvalidation ?? ''}
+                  onChange={(e) => setDecisionInvalidation(e.target.value ? Number(e.target.value) : null)}
+                  className="w-24 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[12px] text-slate-200"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] text-slate-500">信心 {decisionConfidence}%</label>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={decisionConfidence}
+                  onChange={(e) => setDecisionConfidence(Number(e.target.value))}
+                  className="w-24"
+                />
+              </div>
+            </div>
+            {humanFeedback && (
+              <div className={`mt-2 rounded px-2 py-1 text-[12px] ${humanFeedback.includes('拒绝') || humanFeedback.includes('失败') ? 'bg-red-500/10 text-red-300' : 'bg-emerald-500/10 text-emerald-300'}`}>
+                {humanFeedback}
+              </div>
+            )}
+            {agentJudgment && (
+              <div className="mt-2 rounded border border-violet-500/30 bg-violet-500/5 px-2 py-1.5 text-[12px]">
+                <span className="text-violet-300 font-medium">Agent 同时点判断：</span>
+                <span className="text-slate-300">
+                  {agentJudgment.action} / 结构 {agentJudgment.market_structure} / 信号 {agentJudgment.signal}
+                  {agentJudgment.primary_setup ? ` / Setup ${agentJudgment.primary_setup}` : ''}
+                  {agentJudgment.reward_risk_ratio != null ? ` / 盈亏比 ${agentJudgment.reward_risk_ratio.toFixed(2)}` : ''}
+                </span>
+              </div>
+            )}
+          </div>
           {revealed && (
             <div className="lab-fade-in rounded-lg border border-cyan-400/30 bg-cyan-400/5 px-3 py-2 text-[12.5px]">
               <span className="text-cyan-300">盲测揭晓：</span>

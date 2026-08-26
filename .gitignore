@@ -72,3 +72,4 @@ upstream/
 **/data/pa_full_report.json
 **/data/test_pa_*.json
 **/data/test_human*.db
+**/data/v02_validate_report.json
