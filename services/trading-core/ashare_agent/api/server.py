@@ -571,7 +571,7 @@ async def submit_human_decision(req: HumanDecisionReq):
 
     # 用户提交后才返回 Agent 同时点判断（避免影响用户首次判断）
     agent_judgment = None
-    if active_strat.name == "PRICE_ACTION_V0_2":
+    if active_strat.name.startswith("PRICE_ACTION"):
         from ashare_agent.price_action.models import PositionContext
         pa_bars = current_episode.adjusted_bars
         pa_pos = PositionContext(state="FLAT")
@@ -1022,3 +1022,163 @@ async def list_decisions(episode_id: Optional[str] = None):
 async def list_episodes():
     """查询持久化的训练局。"""
     return repo.list_episodes()
+
+
+# 参数确认页元数据（中文解释、合理范围、来源、影响）
+PARAMETER_META = [
+    {"key": "pinbar.min_rejection_wick_to_body", "name": "Pinbar 影线/实体比例", "unit": "倍", "min": 1.0, "max": 4.0, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "看涨Pinbar下影线长度相对实体的最小倍数", "impact": "越大越严格，信号越少"},
+    {"key": "key_level.zone_width_pct", "name": "关键位区域宽度", "unit": "%", "min": 0.005, "max": 0.05, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "支撑/压力区域的价格宽度", "impact": "越宽区域越模糊"},
+    {"key": "key_level.min_confirmed_reactions", "name": "关键位最少反应次数", "unit": "次", "min": 1, "max": 5, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "确认关键位需要的历史反应次数", "impact": "越大关键位越可靠但越少"},
+    {"key": "volume.breakout_vs_median_min", "name": "突破放量倍数", "unit": "倍", "min": 1.0, "max": 3.0, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "突破成交量相对N日中位数的最小倍数", "impact": "越大突破确认越严格"},
+    {"key": "profit_space.minimum_reward_risk", "name": "最低盈亏比", "unit": "倍", "min": 1.0, "max": 3.0, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "入场的最低盈亏比要求", "impact": "越大越保守"},
+    {"key": "stop.buffer_pct", "name": "止损缓冲", "unit": "%", "min": 0.001, "max": 0.02, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "结构失效位置之外的价格缓冲", "impact": "越小越贴近结构失效位"},
+    {"key": "risk.account_risk_per_trade", "name": "单笔账户风险", "unit": "%", "min": 0.001, "max": 0.02, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "每笔交易允许的账户风险比例", "impact": "越大仓位越重"},
+    {"key": "pyramiding.first_add_fraction_of_initial", "name": "首次加仓比例", "unit": "倍", "min": 0.1, "max": 1.0, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "首次加仓相对初始仓位的比例", "impact": "越大加仓越重"},
+]
+
+
+@app.get("/api/parameters")
+async def list_parameters():
+    """返回参数元数据 + 当前策略版本信息。"""
+    active = strategy_manager.get_active_strategy()
+    return {
+        "parameters": PARAMETER_META,
+        "active_version": active.version_tag,
+        "active_name": active.name,
+        "validation_status": active.validation_status,
+    }
+
+
+class ParameterUpdateReq(BaseModel):
+    parameters: Dict[str, Any]  # 修改后的参数 {key: value}
+    reason: str = "用户修改参数"
+
+
+@app.post("/api/parameters/candidate")
+async def create_parameter_candidate(req: ParameterUpdateReq):
+    """保存参数修改，生成新候选版本 + diff，不覆盖 active。"""
+    active = strategy_manager.get_active_strategy()
+    # 构建新规则（在 active 规则基础上，把参数写入对应规则）
+    new_rules = {k: dict(v) if isinstance(v, dict) else v for k, v in active.rules.items()}
+    # 参数映射到规则（简化：把参数作为一个 PARAMS 规则存入）
+    new_rules["PARAMS"] = {"name": "用户确认参数", "source": "USER_CONFIRMED", "values": req.parameters}
+
+    cand = strategy_manager.create_candidate(
+        name=f"参数候选_{active.version_tag}",
+        description=f"用户修改参数：{req.reason}",
+        rules=new_rules,
+        parent_version_tag=active.version_tag,
+    )
+    return {
+        "candidate_version": cand.version_tag,
+        "candidate_id": cand.version_id,
+        "old_parameters": {p["key"]: p.get("current") for p in PARAMETER_META},
+        "new_parameters": req.parameters,
+        "status": "PENDING_USER_APPROVAL",
+        "is_active": False,
+    }
+
+
+@app.get("/api/comparison/stats")
+async def comparison_stats(episode_id: Optional[str] = None, setup: Optional[str] = None):
+    """用户 vs Agent 对比统计（确定性聚合，一致率非准确率）。"""
+    decisions = repo.list_decisions(episode_id)
+    human = [d for d in decisions if d.get("actor") == "human"]
+    agent = [d for d in decisions if d.get("actor") == "agent"]
+
+    # 按 bar_time 配对用户和 Agent 决策
+    agent_by_bar = {}
+    for a in agent:
+        agent_by_bar.setdefault(a.get("bar_time"), a)
+    agent_by_bar.setdefault("latest", agent[-1] if agent else None)
+
+    matched = 0
+    action_agree = 0
+    setup_agree = 0
+    confusion = {}
+    setup_agree_by_setup = {}
+    compared = 0
+
+    for h in human:
+        a = agent_by_bar.get(h.get("bar_time")) or agent_by_bar.get("latest")
+        if a is None:
+            continue
+        compared += 1
+        ha = h.get("action")
+        aa = a.get("action")
+        key = f"{ha}/{aa}"
+        confusion[key] = confusion.get(key, 0) + 1
+        if ha == aa:
+            action_agree += 1
+        hd = h.get("details") or {}
+        ad = a.get("details") or {}
+        h_setup = hd.get("setup")
+        a_setup = ad.get("setup")
+        if h_setup and a_setup and h_setup == a_setup:
+            setup_agree += 1
+        if h_setup:
+            k = f"{h_setup}"
+            setup_agree_by_setup[k] = setup_agree_by_setup.get(k, 0) + (1 if h_setup == a_setup else 0)
+
+    return {
+        "human_sample_count": len(human),
+        "agent_sample_count": len(agent),
+        "compared_count": compared,
+        "uncomparable_count": len(human) - compared,
+        "action_agreement_rate": round(action_agree / compared * 100, 1) if compared else None,
+        "setup_agreement_rate": round(setup_agree / compared * 100, 1) if compared else None,
+        "confusion_matrix": confusion,
+        "setup_agreement": setup_agree_by_setup,
+        "note": "一致率非准确率，用户判断是训练标签",
+    }
+
+
+class DrawingReq(BaseModel):
+    episode_id: str
+    symbol: str = "MASKED"
+    visible_bar_time: str
+    drawing_type: str  # SUPPORT / RESISTANCE / ENTRY / STOP / TARGET
+    price_lower: float
+    price_upper: Optional[float] = None
+
+
+@app.post("/api/drawings")
+async def save_drawing(req: DrawingReq):
+    """保存用户画线，校验可见时间不能超过当前 episode 的当前 cursor。"""
+    if not current_episode or current_episode.episode_id != req.episode_id:
+        raise HTTPException(status_code=400, detail="Episode 不存在或不是当前活跃 episode")
+    # 可见时间校验：visible_bar_time 存可见的最后一根K线 step_index，不能超过当前 cursor
+    try:
+        visible_step = int(req.visible_bar_time)
+    except (ValueError, TypeError):
+        visible_step = 0
+    if visible_step > current_episode.step_index:
+        raise HTTPException(status_code=422, detail=f"画线可见位置 {visible_step} 超过当前可见 {current_episode.step_index}，禁止未来数据")
+
+    upper = req.price_upper if req.price_upper is not None else req.price_lower
+    repo.save_drawing({
+        "episode_id": req.episode_id,
+        "symbol": req.symbol,
+        "visible_bar_time": req.visible_bar_time,
+        "drawing_type": req.drawing_type,
+        "price_lower": req.price_lower,
+        "price_upper": upper,
+    })
+    return {"status": "saved", "drawing_type": req.drawing_type}
+
+
+@app.get("/api/drawings")
+async def list_drawings(episode_id: Optional[str] = None):
+    return repo.list_drawings(episode_id)
+
+
+@app.delete("/api/drawings/{drawing_id}")
+async def delete_drawing(drawing_id: str):
+    repo.delete_drawing(drawing_id)
+    return {"status": "deleted"}
+
+
+@app.post("/api/drawings/clear")
+async def clear_drawings(episode_id: str):
+    repo.clear_drawings(episode_id)
+    return {"status": "cleared"}

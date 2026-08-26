@@ -73,3 +73,5 @@ upstream/
 **/data/test_pa_*.json
 **/data/test_human*.db
 **/data/v02_validate_report.json
+**/data/test_active_iso.json
+**/data/test_param_cand.json

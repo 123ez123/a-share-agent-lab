@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { DrawingOverlay, type DrawingItem } from './DrawingOverlay'
 import {
   createChart,
   type IChartApi,
@@ -47,6 +48,14 @@ interface LightweightCandleChartProps {
   isStarting: boolean
   keyLevels?: KeyLevelOverlay[]
   signalMarkers?: SignalMarker[]
+  userDrawings?: DrawingItem[]
+}
+
+interface DrawingItem {
+  drawing_id: string
+  drawing_type: 'SUPPORT' | 'RESISTANCE' | 'ENTRY' | 'STOP' | 'TARGET'
+  price_lower: number
+  price_upper: number
 }
 
 interface SeriesBundle {
@@ -65,11 +74,13 @@ export function LightweightCandleChart({
   isStarting,
   keyLevels = [],
   signalMarkers = [],
+  userDrawings = [],
 }: LightweightCandleChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<SeriesBundle | null>(null)
   const priceLinesRef = useRef<any[]>([])
+  const [chartInstance, setChartInstance] = useState<IChartApi | null>(null)
 
   useEffect(() => {
     if (!chartContainerRef.current) return
@@ -117,6 +128,7 @@ export function LightweightCandleChart({
 
     seriesRef.current = { candle, ma5, ma10, ma20, ma60, volume }
     chartRef.current = chart
+    setChartInstance(chart)
 
     const observer = new ResizeObserver(() => {
       if (chartContainerRef.current && chartRef.current) {
@@ -271,6 +283,9 @@ export function LightweightCandleChart({
       {/* 图表主体 / 空状态 */}
       <div className="relative flex-1">
         <div ref={chartContainerRef} className="absolute inset-0" />
+        {hasData && (
+          <DrawingOverlay chart={chartInstance} drawings={userDrawings} keyLevels={keyLevels} />
+        )}
 
         {!hasData && (
           <div className="absolute inset-0 z-10 flex items-center justify-center lab-grid-bg lab-scanlines">

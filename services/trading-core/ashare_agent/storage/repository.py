@@ -118,6 +118,18 @@ class TrainingRepository:
                     created_at TEXT
                 )
             """)
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS drawings (
+                    drawing_id TEXT PRIMARY KEY,
+                    episode_id TEXT,
+                    symbol TEXT,
+                    visible_bar_time TEXT,
+                    drawing_type TEXT,
+                    price_lower REAL,
+                    price_upper REAL,
+                    created_at TEXT
+                )
+            """)
             conn.commit()
 
     # ------------------------------------------------------------------
@@ -313,3 +325,44 @@ class TrainingRepository:
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         return len(rows)
+
+    # ------------------------------------------------------------------
+    # Drawings（用户画线）
+    # ------------------------------------------------------------------
+    def save_drawing(self, drawing: Dict[str, Any]) -> None:
+        drawing.setdefault("drawing_id", f"drw_{uuid.uuid4().hex[:10]}")
+        with sqlite3.connect(self.db_path) as conn:
+            c = conn.cursor()
+            c.execute("""
+                INSERT OR REPLACE INTO drawings
+                (drawing_id, episode_id, symbol, visible_bar_time, drawing_type, price_lower, price_upper, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                drawing["drawing_id"], drawing.get("episode_id"), drawing.get("symbol"),
+                drawing.get("visible_bar_time"), drawing.get("drawing_type"),
+                drawing.get("price_lower"), drawing.get("price_upper"),
+                drawing.get("created_at", datetime.now().isoformat()),
+            ))
+            conn.commit()
+
+    def list_drawings(self, episode_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            c = conn.cursor()
+            if episode_id:
+                c.execute("SELECT * FROM drawings WHERE episode_id=? ORDER BY created_at ASC", (episode_id,))
+            else:
+                c.execute("SELECT * FROM drawings ORDER BY created_at ASC")
+            return [dict(r) for r in c.fetchall()]
+
+    def delete_drawing(self, drawing_id: str) -> None:
+        with sqlite3.connect(self.db_path) as conn:
+            c = conn.cursor()
+            c.execute("DELETE FROM drawings WHERE drawing_id=?", (drawing_id,))
+            conn.commit()
+
+    def clear_drawings(self, episode_id: str) -> None:
+        with sqlite3.connect(self.db_path) as conn:
+            c = conn.cursor()
+            c.execute("DELETE FROM drawings WHERE episode_id=?", (episode_id,))
+            conn.commit()

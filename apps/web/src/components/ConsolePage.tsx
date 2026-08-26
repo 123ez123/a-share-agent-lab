@@ -661,6 +661,11 @@ export function ConsolePage() {
   const [decisionConfidence, setDecisionConfidence] = useState(50)
   const [agentJudgment, setAgentJudgment] = useState<any>(null)
   const [humanFeedback, setHumanFeedback] = useState<string>('')
+  // 画线 state
+  const [userDrawings, setUserDrawings] = useState<any[]>([])
+  const [drawType, setDrawType] = useState('SUPPORT')
+  const [drawLower, setDrawLower] = useState('')
+  const [drawUpper, setDrawUpper] = useState('')
   const [hasEpisode, setHasEpisode] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
   const [isAutoplaying, setIsAutoplaying] = useState(false)
@@ -672,6 +677,7 @@ export function ConsolePage() {
 
   const pushEvent = useLabStore((s) => s.pushEvent)
   const setEpisodeId = useLabStore((s) => s.setEpisodeId)
+  const episodeId = useLabStore((s) => s.episodeId)
   const setState = useLabStore((s) => s.setState)
   const autoplayRef = useRef<number | null>(null)
 
@@ -805,14 +811,15 @@ export function ConsolePage() {
   const handleHuman = async (action: string) => {
     setIsHumanBusy(true)
     try {
+      // 价格行为动作映射为后端 TradeIntent 动作（ADD→BUY, REDUCE→SELL, WATCH→WAIT）
+      const backendAction = action === 'WATCH' ? 'WAIT' : action === 'ADD' ? 'BUY' : action === 'REDUCE' ? 'SELL' : action
       const res = await fetch(`${API}/api/decisions/human`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action,
+          action: backendAction,
           position_pct: action === 'BUY' ? 0.2 : action === 'ADD' ? 0.1 : action === 'REDUCE' ? 0.5 : 1.0,
           reason: decisionReason || `用户控制台${action}`,
-          setup: decisionSetup || undefined,
           invalidation_price: decisionInvalidation || undefined,
           entry_price: decisionEntry || undefined,
           stop_price: decisionStop || undefined,
@@ -867,6 +874,64 @@ export function ConsolePage() {
     }
   }
 
+  // 画线相关
+  const fetchDrawings = useCallback(async () => {
+    if (!episodeId) return
+    try {
+      const res = await fetch(`${API}/api/drawings?episode_id=${episodeId}`)
+      setUserDrawings(await res.json())
+    } catch {
+      /* ignore */
+    }
+  }, [episodeId])
+
+  useEffect(() => {
+    if (episodeId) fetchDrawings()
+  }, [episodeId, fetchDrawings])
+
+  const addDrawing = async () => {
+    if (!episodeId || !drawLower) return
+    const lower = Number(drawLower)
+    const upper = drawUpper ? Number(drawUpper) : lower
+    try {
+      await fetch(`${API}/api/drawings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          episode_id: episodeId,
+          visible_bar_time: bars.length ? bars[bars.length - 1].step_index.toString() : '',
+          drawing_type: drawType,
+          price_lower: lower,
+          price_upper: upper,
+        }),
+      })
+      setDrawLower('')
+      setDrawUpper('')
+      fetchDrawings()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const deleteDrawing = async (id: string) => {
+    try {
+      await fetch(`${API}/api/drawings/${id}`, { method: 'DELETE' })
+      fetchDrawings()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const clearDrawings = async () => {
+    if (!episodeId) return
+    try {
+      await fetch(`${API}/api/drawings/clear?episode_id=${episodeId}`, { method: 'POST' })
+      fetchDrawings()
+    } catch {
+      /* ignore */
+    }
+  }
+
   return (
     <div className="lab-root flex h-[100dvh] flex-col overflow-hidden">
       <StatusBar account={account} />
@@ -893,6 +958,7 @@ export function ConsolePage() {
               isStarting={isStarting}
               keyLevels={keyLevels}
               signalMarkers={signalMarkers}
+              userDrawings={userDrawings}
             />
           </div>
           <ControlBar
@@ -907,6 +973,37 @@ export function ConsolePage() {
             isAgentBusy={isAgentBusy}
             isHumanBusy={isHumanBusy}
           />
+          {/* 画线工具栏 */}
+          <div className="lab-panel px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-slate-500">画线：</span>
+              <select value={drawType} onChange={(e) => setDrawType(e.target.value)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[12px] text-slate-200">
+                <option value="SUPPORT">支撑区</option>
+                <option value="RESISTANCE">压力区</option>
+                <option value="ENTRY">入场线</option>
+                <option value="STOP">止损线</option>
+                <option value="TARGET">目标线</option>
+              </select>
+              <input value={drawLower} onChange={(e) => setDrawLower(e.target.value)} placeholder="价格(下沿)" className="w-24 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[12px] text-slate-200" />
+              <input value={drawUpper} onChange={(e) => setDrawUpper(e.target.value)} placeholder="上沿(可选)" className="w-24 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[12px] text-slate-200" />
+              <button onClick={addDrawing} disabled={!hasEpisode || !drawLower} className="rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-[12px] text-cyan-300 disabled:opacity-40">
+                添加画线
+              </button>
+              <button onClick={clearDrawings} disabled={!hasEpisode} className="rounded border border-slate-600 px-2 py-1 text-[12px] text-slate-400 disabled:opacity-40">
+                清空
+              </button>
+            </div>
+            {userDrawings.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {userDrawings.map((d: any) => (
+                  <span key={d.drawing_id} className="flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300">
+                    {d.drawing_type} {d.price_lower}{d.price_upper !== d.price_lower ? `-${d.price_upper}` : ''}
+                    <button onClick={() => deleteDrawing(d.drawing_id)} className="text-red-400 hover:text-red-300">×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
           {/* 用户决策表单 + Agent 对比 */}
           <div className="lab-panel px-3 py-2.5">
             <div className="flex flex-wrap items-end gap-3">
