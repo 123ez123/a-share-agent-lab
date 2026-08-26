@@ -143,7 +143,19 @@ async def _price_action_decision(episode, active_strat, cur_pos, visible):
         strategy_version=active_strat.version_tag,
     )
 
-    analysis = price_action_agent.analyze(pa_bars, cur_pos)
+    # 将 broker 的 Position 转换为价格行为的 PositionContext（持仓状态机）
+    from ashare_agent.price_action.models import PositionContext
+    if cur_pos and cur_pos.total_volume > 0:
+        pa_state = "LONG_T1_LOCKED" if cur_pos.available_volume == 0 else "LONG_AVAILABLE"
+    else:
+        pa_state = "FLAT"
+    pa_pos = PositionContext(
+        state=pa_state,
+        quantity=cur_pos.total_volume if cur_pos else 0,
+        available_quantity=cur_pos.available_volume if cur_pos else 0,
+        average_cost=cur_pos.avg_price if cur_pos and cur_pos.avg_price > 0 else None,
+    )
+    analysis = price_action_agent.analyze(pa_bars, pa_pos)
 
     await _emit_and_persist(
         episode_id=episode.episode_id,

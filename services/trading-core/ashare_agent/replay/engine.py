@@ -86,7 +86,9 @@ class ReplayEpisode:
         self.cursor_idx += 1
         self.step_index += 1
 
-        # 动态推进复权序列：新增的 bar 按当前锚点复权
+        # 复权锚点随 cursor 动态更新：截止当前时点的点时间复权
+        self.anchor_dt = self.full_bars[self.cursor_idx].dt
+        self.anchor_factor = corporate_action_anchor(self.full_bars[: self.cursor_idx + 1], self.anchor_dt)
         try:
             self.adjusted_bars = build_adjusted_series(
                 self.full_bars[: self.cursor_idx + 1], cutoff_dt=self.anchor_dt

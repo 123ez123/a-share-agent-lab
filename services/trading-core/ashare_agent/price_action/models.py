@@ -51,14 +51,37 @@ class PriceActionAnalysis(BaseModel):
     nearest_resistance: Optional[KeyLevel] = None
     signal: PriceActionSignal
     volume_confirmation: VolumeConfirmation
+    # 主 Setup 与辅助证据（同 bar 多信号去重）
+    primary_setup: Optional[str] = None
+    secondary_evidence: List[str] = Field(default_factory=list)
     entry_plan: Dict[str, Any] = Field(default_factory=lambda: {"mode": "NONE", "price": None})
     stop_plan: Dict[str, Any] = Field(default_factory=lambda: {"price": None, "invalidation_reason": ""})
     target_plan: Dict[str, Any] = Field(default_factory=lambda: {"price": None, "key_level_id": None})
     reward_risk_ratio: Optional[float] = None
     position_pct: float = 0.0
     confidence: int = 0
-    action: str = "WATCH"  # BUY / SELL / HOLD / WATCH
+    action: str = "WATCH"  # WATCH / BUY / HOLD / ADD / REDUCE / SELL / CANCEL
     method_rule_ids: List[str] = Field(default_factory=list)
     reasons: List[str] = Field(default_factory=list)
     missing_information: List[str] = Field(default_factory=list)
     provisional_parameters_used: List[str] = Field(default_factory=list)
+    # 持仓上下文
+    position_context: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PositionContext(BaseModel):
+    """持仓上下文（决策必需）。"""
+    state: str = "FLAT"  # FLAT / PENDING_ENTRY / LONG_T1_LOCKED / LONG_AVAILABLE / CLOSED
+    quantity: int = 0
+    available_quantity: int = 0
+    average_cost: Optional[float] = None
+    initial_entry_date: Optional[str] = None
+    holding_days: int = 0
+    unrealized_return: float = 0.0
+    max_favorable_excursion: float = 0.0
+    max_adverse_excursion: float = 0.0
+    entry_setup: Optional[str] = None
+    entry_support_zone: Optional[KeyLevel] = None
+    entry_invalidation_price: Optional[float] = None
+    first_target_zone: Optional[KeyLevel] = None
+    add_count: int = 0

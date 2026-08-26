@@ -1,8 +1,9 @@
-"""裸K价格行为交易 Agent。
+"""裸K价格行为交易 Agent（完整持仓状态机）。
 
-决策顺序严格遵循：
-市场结构 → 关键位 → 价格接近关键位 → K线信号 → 成交量 → 盈利空间 → 风险 → 入场
-不先找形态再强行解释。所有判断基于当前时点及以前的数据。
+决策顺序：市场结构 → 关键位 → 信号 → 成交量 → 空间 → 风险 → 持仓状态 → 动作。
+
+状态机：FLAT / PENDING_ENTRY / LONG_T1_LOCKED / LONG_AVAILABLE / CLOSED
+动作：WATCH / BUY / HOLD / ADD / REDUCE / SELL / CANCEL
 """
 from __future__ import annotations
 
@@ -10,7 +11,8 @@ from typing import List, Optional
 
 from ashare_agent.schemas.models import BarData, Position
 from ashare_agent.price_action.models import (
-    PriceActionAnalysis, KeyLevel, MarketStructure, PriceActionSignal, VolumeConfirmation,
+    PriceActionAnalysis, KeyLevel, MarketStructure, PriceActionSignal,
+    VolumeConfirmation, PositionContext,
 )
 from ashare_agent.price_action.detectors import (
     MarketStructureDetector, KeyLevelDetector, PriceActionSignalDetector,
@@ -18,8 +20,19 @@ from ashare_agent.price_action.detectors import (
 )
 
 
+# Setup 优先级（PROVISIONAL，可配置）
+SETUP_PRIORITY = {
+    "RETEST": 5,          # 突破回踩确认
+    "FALSE_BREAK": 4,     # 支撑假突破收回
+    "BULLISH_PINBAR": 3,  # 关键位 Pinbar
+    "BREAKOUT": 2,        # 直接突破
+    "COMBINATION": 1,     # 普通组合
+    "NONE": 0,
+}
+
+
 class PriceActionAgent:
-    """确定性裸K价格行为决策 Agent（不用均线/MACD/KDJ/RSI 作为核心条件）。"""
+    """确定性裸K价格行为决策 Agent（完整持仓状态机）。"""
 
     def __init__(
         self,
@@ -31,6 +44,7 @@ class PriceActionAgent:
         volume_multiplier: float = 1.5,
         min_reward_risk_ratio: float = 1.5,
         min_warmup_bars: int = 250,
+        forced_review_days: int = 60,
     ):
         self.structure = MarketStructureDetector()
         self.key_levels = KeyLevelDetector(zone_width_pct, min_reaction_count)
@@ -39,18 +53,21 @@ class PriceActionAgent:
         self.profit = ProfitSpaceAnalyzer(min_reward_risk_ratio)
         self.min_warmup_bars = min_warmup_bars
         self.min_reward_risk_ratio = min_reward_risk_ratio
+        self.forced_review_days = forced_review_days
 
     def analyze(
         self,
         visible_bars: List[BarData],
-        position: Optional[Position] = None,
+        position: Optional[PositionContext] = None,
     ) -> PriceActionAnalysis:
-        """对截止当前时点的可见行情做价格行为分析。"""
+        """对截止当前时点的可见行情 + 持仓上下文做价格行为决策。"""
+        pos = position or PositionContext()
         analysis = PriceActionAnalysis(
             market_structure=MarketStructure(type="UNCLEAR", evidence=[]),
             signal=PriceActionSignal(type="NONE"),
             volume_confirmation=VolumeConfirmation(status="NEUTRAL"),
             method_rule_ids=["PA00"],
+            position_context=pos.model_dump(),
         )
 
         if len(visible_bars) < self.min_warmup_bars:
@@ -60,11 +77,9 @@ class PriceActionAgent:
             analysis.method_rule_ids.append("KL04")
             return analysis
 
-        # 1. 市场结构
         structure = self.structure.detect(visible_bars)
         analysis.market_structure = structure
 
-        # 2. 关键位
         supports, resistances = self.key_levels.detect(visible_bars)
         analysis.support_zones = supports
         analysis.resistance_zones = resistances
@@ -73,29 +88,40 @@ class PriceActionAgent:
         analysis.nearest_support = self._nearest(supports, cur.low)
         analysis.nearest_resistance = self._nearest(resistances, cur.close)
 
-        # 3. 价格行为信号
         signal = self.signals.detect(visible_bars, supports, resistances)
         analysis.signal = signal
 
-        # 4. 成交量
+        # Setup 去重：primary_setup + secondary_evidence
+        self._assign_primary_setup(analysis)
+
         vol = self.volume.analyze(visible_bars, signal.type)
         analysis.volume_confirmation = vol
 
-        # 5. 盈利空间与风险
-        if signal.type != "NONE" and signal.location_valid:
+        # 盈利空间与风险（仅空仓买点或加仓时计算）
+        if pos.state in ("FLAT", "LONG_AVAILABLE") and signal.type != "NONE" and signal.location_valid:
             entry = cur.close
             stop = self._compute_stop(cur, supports, signal.type)
             if stop and entry > stop:
                 ps = self.profit.analyze(entry, stop, resistances, supports)
-                analysis.entry_plan = {"mode": "NEXT_OPEN", "price": None}
                 analysis.stop_plan = {"price": stop, "invalidation_reason": signal.type}
                 analysis.target_plan = {"price": ps["target_price"], "key_level_id": ps["target_level_id"]}
                 analysis.reward_risk_ratio = ps["reward_risk_ratio"]
                 analysis.provisional_parameters_used.append("min_reward_risk_ratio")
 
-        # 6. 决策
-        self._decide(analysis, structure, signal, vol, position)
+        # 决策（持仓状态机）
+        self._decide(analysis, structure, signal, vol, pos, cur, supports, resistances)
         return analysis
+
+    def _assign_primary_setup(self, analysis: PriceActionAnalysis):
+        """同 bar 多信号去重：只保留一个 primary_setup，其余为 secondary_evidence。"""
+        sig = analysis.signal
+        if sig.type == "NONE":
+            analysis.primary_setup = None
+            return
+        # 当前检测器只返回单一信号，此处为未来多信号去重预留；
+        # primary_setup 就是当前信号，secondary 为空
+        analysis.primary_setup = sig.type
+        analysis.secondary_evidence = []
 
     def _nearest(self, levels: List[KeyLevel], price: float) -> Optional[KeyLevel]:
         best = None
@@ -105,7 +131,6 @@ class PriceActionAgent:
         return best
 
     def _compute_stop(self, bar: BarData, supports: List[KeyLevel], signal_type: str) -> Optional[float]:
-        # 结构止损：Pinbar 最低点之外 / 支撑区下沿之外
         if signal_type == "BULLISH_PINBAR":
             return round(bar.low - bar.low * 0.005, 4)
         if supports:
@@ -118,46 +143,71 @@ class PriceActionAgent:
         structure,
         signal,
         vol,
-        position: Optional[Position],
+        pos: PositionContext,
+        cur: BarData,
+        supports: List[KeyLevel],
+        resistances: List[KeyLevel],
     ):
-        """按规则输出 BUY/SELL/HOLD/WATCH。"""
-        cur = analysis.entry_plan.get("price")  # 未使用，占位
-        _ = cur
+        """持仓状态机决策。"""
+        state = pos.state
 
-        # NT01：信号不在关键位附近，不交易
+        # ==== FLAT（空仓）====
+        if state == "FLAT":
+            self._decide_flat(analysis, structure, signal, vol, cur, supports, resistances)
+            return
+
+        # ==== PENDING_ENTRY（订单未成交）====
+        if state == "PENDING_ENTRY":
+            # 次日跳空导致盈亏比失效 → CANCEL
+            if signal.type == "NONE" or not signal.location_valid:
+                analysis.action = "CANCEL"
+                analysis.reasons.append("订单未成交，条件变化，取消（PENDING_ENTRY）")
+                analysis.method_rule_ids.append("PF04")
+                return
+            analysis.action = "HOLD"
+            analysis.reasons.append("订单挂起中，等待成交")
+            return
+
+        # ==== LONG_T1_LOCKED（买入当日不可卖）====
+        if state == "LONG_T1_LOCKED":
+            analysis.action = "HOLD"
+            analysis.reasons.append("T+1 锁定，当日不可卖（EN06）")
+            analysis.method_rule_ids.append("EN06")
+            # 记录 T1 不可卖风险
+            if pos.entry_invalidation_price and cur.close < pos.entry_invalidation_price:
+                analysis.missing_information.append("T1_UNSELLABLE_RISK")
+                analysis.reasons.append("买入当日跌破失效位置，T+1 不可卖（T1_UNSELLABLE_RISK）")
+            return
+
+        # ==== LONG_AVAILABLE（可卖持仓）====
+        self._decide_long(analysis, structure, signal, vol, pos, cur, supports, resistances)
+
+    def _decide_flat(self, analysis, structure, signal, vol, cur, supports, resistances):
+        """空仓决策：WATCH 或 BUY。"""
         if signal.type == "BULLISH_PINBAR" and not signal.location_valid:
             analysis.action = "WATCH"
             analysis.reasons.append("Pinbar 未出现在关键位附近（NT01/SG02）")
             analysis.method_rule_ids.append("NT01")
             return
 
-        # NT02：上方压力太近
-        if analysis.nearest_resistance and signal.type != "NONE":
-            dist = (analysis.nearest_resistance.mid - analysis.stop_plan.get("price", 0)) if analysis.stop_plan.get("price") else 0
-            _ = dist
-
-        # 盈利空间不足 → WATCH
         if analysis.reward_risk_ratio is not None and analysis.reward_risk_ratio < self.min_reward_risk_ratio:
             analysis.action = "WATCH"
             analysis.reasons.append(f"盈亏比 {analysis.reward_risk_ratio:.2f} < {self.min_reward_risk_ratio}（PF03）")
             analysis.method_rule_ids.append("PF03")
             return
 
-        # 下跌结构不抄底
         if structure.type == "DOWNTREND":
             analysis.action = "WATCH"
             analysis.reasons.append("下跌结构中不主动抄底（MR02）")
             analysis.method_rule_ids.append("MR02")
             return
 
-        # 结构不清晰 → WATCH
         if structure.type == "UNCLEAR":
             analysis.action = "WATCH"
             analysis.reasons.append("结构不清晰，不强行交易（MR04）")
             analysis.method_rule_ids.append("MR04")
             return
 
-        # 有效信号 + 空间足够 + 结构允许 → BUY
         if signal.location_valid and signal.type in ("BULLISH_PINBAR", "FALSE_BREAK", "BREAKOUT", "RETEST"):
             if vol.status == "CONFLICTING":
                 analysis.action = "WATCH"
@@ -171,12 +221,69 @@ class PriceActionAgent:
             analysis.reasons.append(f"有效{signal.type}信号 + 结构{structure.type} + 空间满足")
             return
 
-        # 持仓处理
-        if position and position.total_volume > 0:
-            analysis.action = "HOLD"
-            analysis.reasons.append("持仓中，按结构继续持有")
-            return
-
         analysis.action = "WATCH"
         analysis.reasons.append("无有效交易信号（PA05）")
+        analysis.method_rule_ids.append("PA05")
+
+    def _decide_long(self, analysis, structure, signal, vol, pos, cur, supports, resistances):
+        """可卖持仓决策：HOLD / ADD / REDUCE / SELL。"""
+        # 60日强制复核（不机械卖出）
+        if pos.holding_days >= self.forced_review_days:
+            analysis.missing_information.append("MANDATORY_REVIEW")
+            analysis.reasons.append(f"持仓 {pos.holding_days} 日，触发强制复核（EX05）")
+            analysis.method_rule_ids.append("EX05")
+
+        # SELL 触发：跌破结构止损/入场逻辑失效支撑
+        if pos.entry_invalidation_price and cur.close < pos.entry_invalidation_price:
+            analysis.action = "SELL"
+            analysis.reasons.append(f"收盘 {cur.close:.2f} 跌破失效位置 {pos.entry_invalidation_price:.2f}（EX01/EX02）")
+            analysis.method_rule_ids.extend(["EX01", "EX02"])
+            return
+
+        # SELL 触发：持仓结构转明确下跌
+        if structure.type == "DOWNTREND":
+            analysis.action = "SELL"
+            analysis.reasons.append("持仓结构由上涨转为明确下跌（MR02）")
+            analysis.method_rule_ids.append("MR02")
+            return
+
+        # REDUCE 触发：接近第一压力目标 + 看跌信号
+        if pos.first_target_zone and cur.close >= pos.first_target_zone.lower:
+            if signal.type in ("BEARISH",) or (analysis.nearest_resistance and cur.close >= analysis.nearest_resistance.lower):
+                analysis.action = "REDUCE"
+                analysis.reasons.append("到达第一压力目标，出现看跌信号，部分减仓（EX03/EX04）")
+                analysis.method_rule_ids.extend(["EX03", "EX04"])
+                return
+            # 到达目标但未失效 → 保护利润可 REDUCE
+            if pos.unrealized_return > 0.05:
+                analysis.action = "REDUCE"
+                analysis.reasons.append("到达第一压力目标，较大浮盈，部分保护（EX04）")
+                analysis.method_rule_ids.append("EX04")
+                return
+
+        # ADD 触发：盈利 + 新有效结构 + 空间足够
+        if (
+            pos.unrealized_return > 0
+            and signal.location_valid
+            and signal.type in ("BREAKOUT", "RETEST", "BULLISH_PINBAR")
+            and vol.status != "CONFLICTING"
+            and (analysis.reward_risk_ratio is None or analysis.reward_risk_ratio >= self.min_reward_risk_ratio)
+        ):
+            analysis.action = "ADD"
+            analysis.confidence = 60
+            analysis.position_pct = 0.1
+            analysis.reasons.append(f"盈利持仓 + 新{signal.type}信号 + 空间满足，加仓（PY01）")
+            analysis.method_rule_ids.extend(["PY01", "PY04"])
+            return
+
+        # 亏损摊平禁止（PY02）
+        if signal.location_valid and pos.unrealized_return <= 0:
+            analysis.action = "HOLD"
+            analysis.reasons.append("持仓亏损中，不加仓（PY02/NT10）")
+            analysis.method_rule_ids.extend(["PY02", "NT10"])
+            return
+
+        # HOLD：原逻辑未失效
+        analysis.action = "HOLD"
+        analysis.reasons.append("持仓逻辑未失效，继续持有（PA05）")
         analysis.method_rule_ids.append("PA05")

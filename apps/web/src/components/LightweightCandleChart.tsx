@@ -27,11 +27,26 @@ export interface MaskedBarItem {
   is_limit_down?: boolean
 }
 
+export interface KeyLevelOverlay {
+  lower: number
+  upper: number
+  type: 'SUPPORT' | 'RESISTANCE'
+  strength: string
+}
+
+export interface SignalMarker {
+  step_index: number
+  type: string
+  action: string
+}
+
 interface LightweightCandleChartProps {
   bars: MaskedBarItem[]
   warmupLen: number
   onStart: () => void
   isStarting: boolean
+  keyLevels?: KeyLevelOverlay[]
+  signalMarkers?: SignalMarker[]
 }
 
 interface SeriesBundle {
@@ -48,10 +63,13 @@ export function LightweightCandleChart({
   warmupLen,
   onStart,
   isStarting,
+  keyLevels = [],
+  signalMarkers = [],
 }: LightweightCandleChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<SeriesBundle | null>(null)
+  const priceLinesRef = useRef<any[]>([])
 
   useEffect(() => {
     if (!chartContainerRef.current) return
@@ -162,6 +180,63 @@ export function LightweightCandleChart({
 
     chartRef.current.timeScale().fitContent()
   }, [bars])
+
+  // 关键位区域 + 信号标记绘制
+  useEffect(() => {
+    if (!chartRef.current || !seriesRef.current) return
+    // 清除旧价格线
+    priceLinesRef.current.forEach((pl) => {
+      try {
+        seriesRef.current?.candle.removePriceLine(pl)
+      } catch {
+        /* ignore */
+      }
+    })
+    priceLinesRef.current = []
+
+    // 关键位区域（支撑绿色 / 压力红色，用上下边界两条价格线表示区域）
+    keyLevels.forEach((kl) => {
+      const color = kl.type === 'SUPPORT' ? 'rgba(0,230,167,0.6)' : 'rgba(255,77,94,0.6)'
+      try {
+        const pl = seriesRef.current?.candle.createPriceLine({
+          price: kl.lower,
+          color,
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: `${kl.type === 'SUPPORT' ? '支撑' : '压力'}-${kl.lower.toFixed(2)}`,
+        })
+        if (pl) priceLinesRef.current.push(pl)
+        const pl2 = seriesRef.current?.candle.createPriceLine({
+          price: kl.upper,
+          color,
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: `${kl.upper.toFixed(2)}`,
+        })
+        if (pl2) priceLinesRef.current.push(pl2)
+      } catch {
+        /* ignore */
+      }
+    })
+
+    // 信号标记
+    if (signalMarkers.length > 0) {
+      const markers = signalMarkers.map((m) => ({
+        time: (m.step_index + 1) as unknown as number,
+        position: m.action === 'BUY' || m.action === 'ADD' ? ('belowBar' as const) : ('aboveBar' as const),
+        color: m.action === 'BUY' || m.action === 'ADD' ? '#00e6a7' : m.action === 'SELL' ? '#ff4d5e' : '#ffb84d',
+        shape: m.action === 'BUY' ? ('arrowUp' as const) : m.action === 'SELL' ? ('arrowDown' as const) : ('circle' as const),
+        text: `${m.type}`,
+      }))
+      try {
+        seriesRef.current.candle.setMarkers(markers)
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [keyLevels, signalMarkers])
 
   const hasData = bars && bars.length > 0
   const currentBar = hasData ? bars[bars.length - 1] : null

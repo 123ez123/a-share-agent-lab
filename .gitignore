@@ -69,3 +69,4 @@ upstream/
 **/data/pool_download_report.json
 **/data/revalidation_report.json
 **/data/pa_history_report.json
+**/data/pa_full_report.json

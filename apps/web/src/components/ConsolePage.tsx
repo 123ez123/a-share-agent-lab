@@ -641,6 +641,8 @@ function IterationTimeline({ items }: { items: VersionItem[] }) {
 export function ConsolePage() {
   const [bars, setBars] = useState<MaskedBarItem[]>([])
   const [warmupLen, setWarmupLen] = useState(120)
+  const [keyLevels, setKeyLevels] = useState<any[]>([])
+  const [signalMarkers, setSignalMarkers] = useState<any[]>([])
   const [hasEpisode, setHasEpisode] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
   const [isAutoplaying, setIsAutoplaying] = useState(false)
@@ -802,7 +804,24 @@ export function ConsolePage() {
   const handleAgent = async () => {
     setIsAgentBusy(true)
     try {
-      await fetch(`${API}/api/decisions/agent`, { method: 'POST' })
+      const res = await fetch(`${API}/api/decisions/agent`, { method: 'POST' })
+      const data = await res.json()
+      // 提取价格行为分析，绘制关键位与信号
+      const pa = data.price_action_analysis
+      if (pa) {
+        const levels: any[] = []
+        ;(pa.support_zones || []).forEach((z: any) => {
+          levels.push({ lower: z.lower, upper: z.upper, type: 'SUPPORT', strength: z.strength })
+        })
+        ;(pa.resistance_zones || []).forEach((z: any) => {
+          levels.push({ lower: z.lower, upper: z.upper, type: 'RESISTANCE', strength: z.strength })
+        })
+        setKeyLevels(levels)
+        const step = bars.length > 0 ? bars[bars.length - 1].step_index : 0
+        setSignalMarkers([
+          { step_index: step, type: pa.signal?.type || 'NONE', action: pa.action || 'WATCH' },
+        ])
+      }
       fetchAccount()
     } catch {
       /* ignore */
@@ -835,6 +854,8 @@ export function ConsolePage() {
               warmupLen={warmupLen}
               onStart={handleStart}
               isStarting={isStarting}
+              keyLevels={keyLevels}
+              signalMarkers={signalMarkers}
             />
           </div>
           <ControlBar
