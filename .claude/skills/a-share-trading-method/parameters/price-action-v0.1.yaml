@@ -1,0 +1,63 @@
+# A股裸K价格行为交易系统 V0.1 参数
+# 来源标记：
+#   BOOK_BASE                     = 书本公开框架
+#   USER_CONFIRMED                = 用户明确确认
+#   PROVISIONAL_ENGINEERING_DEFAULT = 工程临时默认（用户未确认）
+version: "0.1"
+name: "PRICE_ACTION_V0_1"
+status: "ACTIVE_FOR_TRAINING"
+not_validated_for_live: true
+
+market:
+  direction: "LONG_ONLY"
+  exchange: "A_SHARE"
+  settlement: "T_PLUS_1"
+  primary_timeframe: "DAILY"
+  source: "USER_CONFIRMED"
+
+holding:
+  typical_min_days: 10
+  typical_max_days: 60
+  forced_review_days: 60
+  source: "USER_CONFIRMED"
+
+key_levels:
+  zone_width_pct: 0.02          # 关键位区域宽度（价格百分比）
+  min_reaction_count: 2          # 最少反应次数
+  min_swing_size_pct: 0.05       # 最小波段幅度
+  pivot_confirmation_bars: 1     # pivot 需右侧确认的 bar 数
+  source: "PROVISIONAL_ENGINEERING_DEFAULT"
+  provisional: true
+
+pinbar:
+  lower_wick_body_ratio: 2.0     # 下影线/实体 最小比例
+  close_in_upper_third: true     # 收盘位于 K 线上部 1/3
+  max_body_pct: 0.03             # 实体最大幅度（占价格）
+  source: "PROVISIONAL_ENGINEERING_DEFAULT"
+  provisional: true
+
+breakout:
+  close_above_zone: true
+  volume_multiplier: 1.5         # 突破放量倍数（相对 N 日中位数）
+  volume_lookback: 20            # 成交量中位数回看天数
+  source: "PROVISIONAL_ENGINEERING_DEFAULT"
+  provisional: true
+
+profit_space:
+  min_reward_risk_ratio: 1.5     # 最低盈亏比
+  source: "PROVISIONAL_ENGINEERING_DEFAULT"
+  provisional: true
+
+risk:
+  default_single_risk_pct: 0.01  # 单笔账户风险（待确认）
+  source: "PROVISIONAL_ENGINEERING_DEFAULT"
+  provisional: true
+
+entry:
+  supported_modes: ["NEXT_OPEN", "SIGNAL_HIGH_BREAK", "LIMIT_PULLBACK"]
+  source: "BOOK_BASE"
+
+replay:
+  min_warmup_bars: 250           # 指标预热/关键位观察
+  episode_tradeable_bars: [180, 300]  # 每局可交易区间
+  source: "USER_CONFIRMED"

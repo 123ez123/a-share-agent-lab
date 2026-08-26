@@ -57,6 +57,10 @@ trader_agent = TraderAgent(llm_provider)
 risk_agent = RiskReviewerAgent(llm_provider)
 memory_agent = MemoryReviewAgent(llm_provider)
 
+# 裸K价格行为 Agent（确定性，不用均线作为核心）
+from ashare_agent.price_action.agent import PriceActionAgent
+price_action_agent = PriceActionAgent()
+
 current_episode: Optional[ReplayEpisode] = None
 autoplay_task: Optional[asyncio.Task] = None
 
@@ -95,6 +99,8 @@ async def startup_event():
     # 正式库只读；演示数据仅写入 demo_mock.db，且只在显式演示模式下进行。
     # 复权未来泄漏修复前，已有验证结果标记为失效，禁止用于「迭代有效」结论。
     strategy_manager.invalidate_validations()
+    # 初始化裸K价格行为交易系统 V0.1 为训练用 active，DEMO_BASELINE 降级
+    strategy_manager.init_price_action_v0_1()
     pass
 
 
@@ -121,6 +127,99 @@ async def _emit_and_persist(
         "strategy_version": evt.strategy_version, "severity": evt.severity,
     })
     return evt
+
+
+async def _price_action_decision(episode, active_strat, cur_pos, visible):
+    """裸K价格行为决策流程：结构→关键位→信号→成交量→空间→风险→入场。"""
+    # 用复权价 bars 做价格行为分析（跨时间比较避免除权跳变）
+    pa_bars = episode.adjusted_bars
+
+    await _emit_and_persist(
+        episode_id=episode.episode_id,
+        agent="technical",
+        state=AgentState.TECHNICAL_ANALYSIS,
+        message="读取K线 → 分析市场结构 → 构建关键位 → 检查价格行为",
+        rule_ids=["PA00", "PA01"],
+        strategy_version=active_strat.version_tag,
+    )
+
+    analysis = price_action_agent.analyze(pa_bars, cur_pos)
+
+    await _emit_and_persist(
+        episode_id=episode.episode_id,
+        agent="trader",
+        state=AgentState.GENERATING_INTENT,
+        message=f"结构={analysis.market_structure.type} 信号={analysis.signal.type} 位置有效={analysis.signal.location_valid} 量能={analysis.volume_confirmation.status} 盈亏比={analysis.reward_risk_ratio}",
+        rule_ids=analysis.method_rule_ids,
+        strategy_version=active_strat.version_tag,
+    )
+
+    # 转换为 TradeIntent（BUY 需要 reason 和 rule_ids）
+    action_map = {"BUY": ActionType.BUY, "SELL": ActionType.SELL, "HOLD": ActionType.HOLD, "WATCH": ActionType.WAIT}
+    action = action_map.get(analysis.action, ActionType.WAIT)
+
+    intent = TradeIntent(
+        action=action,
+        symbol="MASKED",
+        position_pct=analysis.position_pct if action == ActionType.BUY else (1.0 if action == ActionType.SELL else 0.0),
+        order_type=OrderType.MARKET,
+        reason=analysis.reasons or ["WATCH 观望"],
+        method_rule_ids=analysis.method_rule_ids or ["PA05"],
+        confidence=analysis.confidence,
+    )
+
+    # 严格 Schema 校验
+    try:
+        TradeIntent.model_validate(intent.model_dump())
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail=f"价格行为 Agent 生成的 TradeIntent 非法: {e}")
+
+    # 撮合（下一根K线原始价）
+    cur_raw = episode.current_raw_bar()
+    next_raw = episode.peek_next_raw_bar()
+    order, risk_res = broker.submit_intent(
+        intent=intent, current_bar=cur_raw, next_bar=next_raw,
+        step_index=episode.step_index, episode_id=episode.episode_id,
+    )
+
+    repo.save_decision({
+        "episode_id": episode.episode_id,
+        "bar_time": cur_raw.dt,
+        "actor": "agent",
+        "action": action.value,
+        "position_pct": analysis.position_pct,
+        "order_type": "MARKET",
+        "confidence": analysis.confidence,
+        "reasons": analysis.reasons,
+        "rule_ids": analysis.method_rule_ids,
+        "strategy_version": active_strat.version_tag,
+        "model_name": "price-action-deterministic",
+        "risk_passed": risk_res.passed,
+        "risk_reason": risk_res.reason,
+    })
+
+    if not risk_res.passed:
+        await _emit_and_persist(
+            episode_id=episode.episode_id, agent="risk-gate", state=AgentState.RISK_REJECTED,
+            message=f"硬风控否决: {risk_res.reason}", rule_ids=risk_res.rule_ids,
+            strategy_version=active_strat.version_tag, severity="error",
+        )
+    else:
+        state = AgentState.ORDER_FILLED if order and order.status.value == "FILLED" else AgentState.POSITION_MONITORING
+        await _emit_and_persist(
+            episode_id=episode.episode_id, agent="trader", state=state,
+            message=f"价格行为决策已执行: {action.value}",
+            rule_ids=analysis.method_rule_ids, strategy_version=active_strat.version_tag,
+        )
+
+    return {
+        "intent": intent,
+        "price_action_analysis": analysis.model_dump(),
+        "risk_decision": risk_res,
+        "order": order,
+        "account": broker.get_account(),
+        "positions": broker.get_positions(),
+    }
 
 
 async def _settle_episode(episode: ReplayEpisode):
@@ -472,6 +571,10 @@ async def trigger_agent_decision():
     active_strat = strategy_manager.get_active_strategy()
     visible = current_episode.current_visible_bars()
     cur_pos = broker.get_positions().get(current_episode.symbol, Position(symbol="MASKED"))
+
+    # 裸K价格行为系统分支（active 策略为 PRICE_ACTION_V0_1 时）
+    if active_strat.name == "PRICE_ACTION_V0_1":
+        return await _price_action_decision(current_episode, active_strat, cur_pos, visible)
 
     # 1. Technical Analysis
     await _emit_and_persist(

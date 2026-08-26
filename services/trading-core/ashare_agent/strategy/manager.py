@@ -106,6 +106,44 @@ class StrategyVersionManager:
             data = {k: v.model_dump() for k, v in self.versions.items()}
             json.dump(data, f, ensure_ascii=False, indent=2)
 
+    def init_price_action_v0_1(self) -> StrategyVersion:
+        """创建裸K价格行为交易系统 V0.1 作为训练用 active，DEMO_BASELINE 降级为仅供测试。"""
+        from ashare_agent.strategy.price_action_rules import build_price_action_v0_1_rules
+
+        # DEMO 基线降级
+        for v in self.versions.values():
+            if v.name == "DEMO_BASELINE_STRATEGY" and v.is_active:
+                v.is_active = False
+                v.status = "ARCHIVED"
+
+        # 若已存在 PRICE_ACTION_V0_1 则直接激活
+        for v in self.versions.values():
+            if v.name == "PRICE_ACTION_V0_1":
+                v.is_active = True
+                v.status = "ACTIVE"
+                v.updated_at = datetime.now().isoformat()
+                self._save()
+                return v
+
+        rules = build_price_action_v0_1_rules()
+        v01 = StrategyVersion(
+            version_id="strat_price_action_v0_1",
+            version_tag="V0.1-PA",
+            name="PRICE_ACTION_V0_1",
+            description="A股裸K价格行为交易系统 V0.1（基于公开价格行为框架，结合用户交易习惯）",
+            rules=rules,
+            status="ACTIVE",
+            created_at=datetime.now().isoformat(),
+            updated_at=datetime.now().isoformat(),
+            is_active=True,
+            validation_metrics=None,
+            validation_status="ACTIVE_FOR_TRAINING",
+            validation_note="可用于历史训练，尚未证明可盈利，禁止真实交易",
+        )
+        self.versions[v01.version_id] = v01
+        self._save()
+        return v01
+
     def get_active_strategy(self) -> StrategyVersion:
         for v in self.versions.values():
             if v.is_active:
