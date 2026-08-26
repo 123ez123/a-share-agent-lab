@@ -76,3 +76,8 @@ upstream/
 **/data/test_active_iso.json
 **/data/test_param_cand.json
 **/data/test_csm.json
+**/data/market_2024_2025.db
+**/data/*2024_2025*.json
+**/data/*oos_2024*.json
+**/data/2025_holdout_seal.json
+**/data/pool_2024*.json
