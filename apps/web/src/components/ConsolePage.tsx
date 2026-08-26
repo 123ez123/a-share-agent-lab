@@ -13,6 +13,9 @@ import {
 } from 'lucide-react'
 import { NeuralRobotCanvas } from './NeuralRobotCanvas'
 import { LightweightCandleChart, type MaskedBarItem } from './LightweightCandleChart'
+import { EpisodeHistoryPanel } from './panels/EpisodeHistoryPanel'
+import { ComparisonPanel } from './panels/ComparisonPanel'
+import { ParameterPanel } from './panels/ParameterPanel'
 import { useLabStore, selectLogs, selectState, type LabEvent, type AgentVisualState } from '@/stores/lab-store'
 
 const API = 'http://127.0.0.1:8000'
@@ -680,6 +683,7 @@ export function ConsolePage() {
   const episodeId = useLabStore((s) => s.episodeId)
   const setState = useLabStore((s) => s.setState)
   const autoplayRef = useRef<number | null>(null)
+  const [view, setView] = useState<'training' | 'episodes' | 'comparison' | 'params'>('training')
 
   /* WebSocket 事件接入 */
   useEffect(() => {
@@ -936,7 +940,37 @@ export function ConsolePage() {
     <div className="lab-root flex h-[100dvh] flex-col overflow-hidden">
       <StatusBar account={account} />
 
-      {/* 主要工作区 */}
+      {/* 视图导航 */}
+      <nav className="flex shrink-0 items-center gap-1 border-b border-slate-700/40 bg-[#0a1020] px-4 py-1.5">
+        {[
+          { key: 'training', label: '历史训练' },
+          { key: 'episodes', label: 'Episode 历史/复盘' },
+          { key: 'comparison', label: '对比统计' },
+          { key: 'params', label: '我的交易方法' },
+        ].map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setView(t.key as any)}
+            className={`rounded px-3 py-1 text-[12px] transition ${
+              view === t.key ? 'bg-cyan-400/15 text-cyan-300' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* 面板视图 */}
+      {view !== 'training' && (
+        <main className="min-h-0 flex-1 p-3">
+          {view === 'episodes' && <EpisodeHistoryPanel />}
+          {view === 'comparison' && <ComparisonPanel />}
+          {view === 'params' && <ParameterPanel />}
+        </main>
+      )}
+
+      {/* 主要工作区（训练台） */}
+      {view === 'training' && (
       <main className="grid min-h-0 flex-1 grid-cols-12 gap-3 p-3">
         {/* 左：机器人 + Agent 节点 */}
         <section className="col-span-3 flex min-h-0 flex-col gap-3">
@@ -1085,6 +1119,7 @@ export function ConsolePage() {
           <EventLog />
         </section>
       </main>
+      )}
 
       {/* 底部：训练指标 */}
       <footer className="shrink-0 px-3 pb-3">
