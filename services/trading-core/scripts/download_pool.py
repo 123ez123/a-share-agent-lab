@@ -61,12 +61,15 @@ def main():
     for i, sym in enumerate(pool):
         # 断点续传：已下载的跳过
         if sym in already:
-            print(f"[{i+1}/{len(pool)}] {sym} 已存在，跳过")
+            print(f"[{i+1}/{len(pool)}] {sym} 已存在，跳过", flush=True)
             continue
 
         ok = False
         for attempt in range(args.retries + 1):
             try:
+                # 每次前确保登录有效
+                if not provider._logged_in:
+                    provider._ensure_login()
                 bars = provider.download_bars(sym, args.start, args.end)
                 if bars:
                     saved, violations = store.save_bars(bars, validate=True)
@@ -75,16 +78,16 @@ def main():
                         downloaded += 1
                         break
                     else:
-                        print(f"[{i+1}/{len(pool)}] {sym} 校验失败 violations={len(violations)}")
+                        print(f"[{i+1}/{len(pool)}] {sym} 校验失败 violations={len(violations)}", flush=True)
                 else:
-                    print(f"[{i+1}/{len(pool)}] {sym} 无数据")
+                    print(f"[{i+1}/{len(pool)}] {sym} 无数据", flush=True)
             except Exception as e:  # noqa: BLE001
-                print(f"[{i+1}/{len(pool)}] {sym} 异常(attempt {attempt+1}): {e}")
+                print(f"[{i+1}/{len(pool)}] {sym} 异常(attempt {attempt+1}): {e}", flush=True)
                 time.sleep(1)
         if not ok:
             failed.append({"symbol": sym, "reason": "下载失败或无数据"})
-        if (i + 1) % 20 == 0:
-            print(f"进度: {i+1}/{len(pool)}, 已下载 {downloaded}, 失败 {len(failed)}")
+        if (i + 1) % 10 == 0:
+            print(f"进度: {i+1}/{len(pool)}, 已下载 {downloaded}, 失败 {len(failed)}", flush=True)
 
     # 写失败清单与进度
     report = {

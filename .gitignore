@@ -64,3 +64,7 @@ temp/
 
 # 上游开源参考仓库（含完整 git 历史，不作为子模块纳入）
 upstream/
+
+# 下载进度/验证报告（运行时产物）
+**/data/pool_download_report.json
+**/data/revalidation_report.json

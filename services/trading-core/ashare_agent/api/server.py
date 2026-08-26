@@ -771,7 +771,7 @@ async def get_research_status():
 async def walk_forward_strategy(version_id: str):
     """对候选与 active 运行时间滚动 walk-forward 验证。"""
     from ashare_agent.strategy.backtest import extract_executable_params
-    from ashare_agent.strategy.walkforward import run_walk_forward, WalkForwardConfig
+    from ashare_agent.strategy.walkforward import run_walk_forward_multi, WalkForwardConfig
 
     target = next((v for v in strategy_manager.list_versions() if v.version_id == version_id), None)
     if not target:
@@ -787,14 +787,10 @@ async def walk_forward_strategy(version_id: str):
     if not symbols:
         raise HTTPException(status_code=409, detail="无正式行情数据")
 
-    # 合并多只股票行情用于 walk-forward（降低单一股票偏差）
-    bars = []
-    for s in symbols:
-        bars.extend(store.load_bars(s, sources=PRODUCTION_SOURCES))
-    bars = sorted(bars, key=lambda b: (b.dt, b.symbol))
-
+    # 每只股票独立 walk-forward，禁止跨股票合并（避免价格跳变虚假收益）
+    bars_by_symbol = [store.load_bars(s, sources=PRODUCTION_SOURCES) for s in symbols]
     cfg = WalkForwardConfig(train_len=300, val_len=60, step_len=60)
-    report = run_walk_forward(bars, cand_params, act_params, cfg)
+    report = run_walk_forward_multi(bars_by_symbol, cand_params, act_params, cfg)
     return report
 
 
