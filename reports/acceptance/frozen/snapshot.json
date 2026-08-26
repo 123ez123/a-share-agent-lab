@@ -1,0 +1,29 @@
+{
+  "snapshot_id": "PRICE_ACTION_V0_2_FROZEN",
+  "created_at": "2026-08-27T00:33:52.783662",
+  "git_commit": "0835e7698bd4da3159e2d921b25530a4081355cf",
+  "active_version_name": "PRICE_ACTION_V0_1",
+  "active_version_tag": "V0.1-PA",
+  "files": {
+    "price_action_rules.py": "af77942715c533ec68ec5e4a777139cb51ff8253fb3907025af136ac96186bc2",
+    "agent.py": "cb2e9cfa0e13790d23bd0b95237afe65aec47163d0f6a58b6df8e5ab4714dea7",
+    "backtest_engine.py": "b3c4d5ea27e7937c6de1d517fc7715723b09c314a694016a6a9455fa92c72726",
+    "detectors.py": "dfb9dcb8a3fc120ba1e7c6e3090727903864de14b552ff08014e90bb04a6d6b9",
+    "price-action-v0.2-book-base.yaml": "52275c3e8338a76861aca414cb2e0de222970e1b0909528beb227ab999909375"
+  },
+  "params": {
+    "stop_buffer_pct": 0.005,
+    "account_risk_per_trade": 0.005,
+    "min_reward_risk_ratio": 1.5,
+    "commission_rate": 0.0003,
+    "min_commission": 5.0,
+    "stamp_duty": 0.0005,
+    "transfer_fee": 1e-05,
+    "slippage_bps": 2.0
+  },
+  "stock_pool_hash": "b9f4195b66929e6a01601e6cbb8939bcd638af3c923a0bffff450f573bf8d3c7",
+  "stock_pool_count": 102,
+  "data_cutoff": "2023-12-29",
+  "adjustment_method": "POINT_IN_TIME",
+  "backtest_engine": "backtest_engine.py continuous state machine"
+}
