@@ -28,9 +28,12 @@ interface AccountData {
   total_trades: number
   training_rounds: number
   risk_reject_count: number
-  rule_compliance_pct: number
-  ai_human_alignment_pct: number
+  rule_compliance_pct: number | null
+  ai_human_alignment_pct: number | null
   active_strategy: string
+  llm_mode?: string
+  has_market_data?: boolean
+  data_integrity_locked?: boolean
 }
 
 interface VersionItem {
@@ -38,9 +41,11 @@ interface VersionItem {
   name: string
   status: string
   is_active: boolean
-  val_return_pct?: number
+  executable?: boolean
+  excess_return_pct?: number
   max_drawdown_pct?: number
-  sharpe_ratio?: number
+  sharpe?: number
+  win_rate_pct?: number
   recommendation?: string
   explanation?: string
 }
@@ -60,8 +65,8 @@ const EMPTY_ACCOUNT: AccountData = {
   total_trades: 0,
   training_rounds: 0,
   risk_reject_count: 0,
-  rule_compliance_pct: 0,
-  ai_human_alignment_pct: 0,
+  rule_compliance_pct: null,
+  ai_human_alignment_pct: null,
   active_strategy: 'V1.0',
 }
 
@@ -113,10 +118,22 @@ function StatusBar({ account }: { account: AccountData }) {
     ERROR: '#ff4d5e',
   }
 
+  const llmModeLabel = account.llm_mode === 'MockLLMProvider' ? 'Mock' : account.llm_mode ?? '—'
+  const dataLabel = account.data_integrity_locked
+    ? '数据异常锁定'
+    : account.has_market_data
+    ? 'BAOSTOCK'
+    : '未下载'
+
   const chips: { icon: React.ReactNode; label: string; value: string; color: string }[] = [
     { icon: <Activity size={12} />, label: '运行模式', value: '历史盲测', color: '#00d8ff' },
-    { icon: <Database size={12} />, label: '数据', value: '已连接', color: '#00e6a7' },
-    { icon: <Cpu size={12} />, label: 'LLM', value: 'Mock 模式', color: '#ffb84d' },
+    {
+      icon: <Database size={12} />,
+      label: '数据',
+      value: dataLabel,
+      color: account.data_integrity_locked ? '#ff4d5e' : account.has_market_data ? '#00e6a7' : '#ffb84d',
+    },
+    { icon: <Cpu size={12} />, label: 'LLM', value: llmModeLabel, color: account.llm_mode === 'MockLLMProvider' ? '#ffb84d' : '#00e6a7' },
   ]
 
   return (
@@ -506,13 +523,22 @@ interface MetricsBarProps {
 }
 
 function MetricsBar({ account, iteration, loading }: MetricsBarProps) {
+  const fmtNullablePct = (v: number | null | undefined) =>
+    v === null || v === undefined ? '—' : `${v.toFixed(1)}%`
+
+  const activeVersion = iteration?.timeline?.find((v) => v.is_active)
+
   const metricCards = [
     { label: '训练轮数', value: String(account.training_rounds), mono: true },
     { label: '当前策略版本', value: account.active_strategy, mono: true },
-    { label: '验证集超额收益', value: '—', mono: true },
+    {
+      label: '验证集超额收益',
+      value: activeVersion?.excess_return_pct !== undefined ? fmtNullablePct(activeVersion.excess_return_pct) : '—',
+      mono: true,
+    },
     { label: '最大回撤', value: `${account.max_drawdown.toFixed(1)}%`, mono: true, tone: 'warn' },
-    { label: '规则遵守率', value: `${account.rule_compliance_pct.toFixed(1)}%`, mono: true, tone: 'ok' },
-    { label: '用户/AI一致率', value: account.training_rounds > 0 ? `${account.ai_human_alignment_pct.toFixed(1)}%` : '—', mono: true },
+    { label: '规则遵守率', value: fmtNullablePct(account.rule_compliance_pct), mono: true, tone: 'ok' },
+    { label: '用户/AI一致率', value: fmtNullablePct(account.ai_human_alignment_pct), mono: true },
   ]
 
   const hasTimeline = iteration && iteration.timeline.length > 1
@@ -687,6 +713,11 @@ export function ConsolePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ max_steps: 60 }),
       })
+      if (res.status === 409) {
+        // 无正式数据 或 数据完整性锁定 → 机器人进入红色锁定状态
+        setState('ERROR')
+        return
+      }
       const data = await res.json()
       setEpisodeId(data.episode_id)
       setWarmupLen(data.warmup_len)

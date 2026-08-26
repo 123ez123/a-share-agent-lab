@@ -176,9 +176,10 @@ class PaperBrokerAdapter(BrokerAdapter):
 
         matched, fill_price = self._match_price(intent, next_bar)
         if not matched:
-            order.status = OrderStatus.EXPIRED
-            order.reject_reason = "限价未触及，未成交"
-            return order, RiskDecision(passed=True, reason="限价未触及，未成交", rule_ids=risk_decision.rule_ids, adjusted_volume=0)
+            # 限价未触及 → 挂单状态（可撤单），非直接过期
+            order.status = OrderStatus.ACCEPTED
+            order.reject_reason = "限价未触及，挂单中"
+            return order, RiskDecision(passed=True, reason="限价未触及，挂单中", rule_ids=risk_decision.rule_ids, adjusted_volume=0)
 
         # 部分成交（按参与率）
         fill_volume = max(100, int(volume_to_trade * self.participation_rate) // 100 * 100) if self.participation_rate < 1.0 else volume_to_trade

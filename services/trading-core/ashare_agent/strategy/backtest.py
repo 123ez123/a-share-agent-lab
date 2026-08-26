@@ -116,6 +116,7 @@ def run_backtest(
     shares = 0
     entry_price = 0.0
     total_fee = 0.0
+    total_turnover_amount = 0.0
     trades: List[float] = []  # 每笔收益
     wins = 0
     equity_curve: List[float] = [initial_cash]
@@ -156,6 +157,7 @@ def run_backtest(
                 comm = max(cost * commission_rate, min_commission) + cost * transfer_fee
                 cash -= cost + comm
                 total_fee += comm
+                total_turnover_amount += cost
                 shares = qty
                 entry_price = close
 
@@ -167,6 +169,7 @@ def run_backtest(
                 comm = max(proceeds * commission_rate, min_commission) + proceeds * (transfer_fee + stamp_duty)
                 cash += proceeds - comm
                 total_fee += comm
+                total_turnover_amount += proceeds
                 ret = pnl_pct
                 trades.append(ret)
                 if ret > 0:
@@ -216,6 +219,8 @@ def run_backtest(
     gross_profit = sum(gains)
     gross_loss = abs(sum(losses))
     pf = (gross_profit / gross_loss) if gross_loss > 0 else None
+    # 换手率 = 累计成交额 / 初始资金
+    turnover = (total_turnover_amount / initial_cash * 100) if initial_cash > 0 else 0.0
 
     return BacktestResult(
         executable=True,

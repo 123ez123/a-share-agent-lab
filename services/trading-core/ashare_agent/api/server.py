@@ -22,8 +22,8 @@ from ashare_agent.events.bus import EventBus
 from ashare_agent.replay.engine import ReplayEngine, ReplayEpisode
 from ashare_agent.risk.gate import DeterministicRiskGate
 from ashare_agent.schemas.models import (
-    Account, ActionType, AgentState, DataSource, Order, Position, Trade, TradeIntent,
-    PRODUCTION_SOURCES,
+    Account, ActionType, AgentState, DataSource, Order, OrderType, Position, Trade,
+    TradeIntent, PRODUCTION_SOURCES,
 )
 from ashare_agent.storage.repository import TrainingRepository
 from ashare_agent.strategy.manager import StrategyVersionManager
@@ -392,14 +392,17 @@ async def submit_human_decision(req: HumanDecisionReq):
     active_strat = strategy_manager.get_active_strategy()
 
     # 严格 Schema 校验：TradeIntent 的 model_validator 会拒绝非法字段（返回 422）
+    # 人工指令未提供限价时按市价单处理（下一根开盘价撮合）
+    order_type = OrderType.LIMIT if req.limit_price else OrderType.MARKET
     try:
         intent = TradeIntent(
             action=req.action,
             symbol="MASKED",
             position_pct=req.position_pct,
+            order_type=order_type,
             reason=[req.reason],
             method_rule_ids=["MANUAL"],
-            limit_price=req.limit_price if hasattr(req, "limit_price") and req.limit_price else None,
+            limit_price=req.limit_price if req.limit_price else None,
         )
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=422, detail=f"TradeIntent 校验失败: {e}")
@@ -628,6 +631,9 @@ async def get_dashboard_summary():
     return {
         "active_strategy": strat.version_tag,
         "strategy_name": strat.name,
+        "llm_mode": type(llm_provider).__name__,
+        "has_market_data": len(store.list_saved_symbols(sources=PRODUCTION_SOURCES)) > 0,
+        "data_integrity_locked": risk_gate.is_data_integrity_locked,
         "total_equity": act.total_equity,
         "cash": act.cash,
         "market_value": act.market_value,
@@ -722,7 +728,7 @@ async def validate_strategy(version_id: str):
     return report
 
 
-@app.post("/api/strategies/active/validate")
+@app.post("/api/strategies/validate-active")
 async def validate_active_strategy():
     """对当前 active 版本运行与候选相同条件的回测，用于对比。"""
     symbols = store.list_saved_symbols(sources=PRODUCTION_SOURCES)
