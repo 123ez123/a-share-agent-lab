@@ -1064,6 +1064,23 @@ async def list_episodes():
     return repo.list_episodes()
 
 
+@app.get("/api/episodes/{episode_id}")
+async def get_episode_detail(episode_id: str):
+    """Episode 详情：episode + decisions + reviews + drawings。"""
+    ep = repo.get_episode(episode_id)
+    if not ep:
+        raise HTTPException(status_code=404, detail="Episode 不存在")
+    decisions = repo.list_decisions(episode_id)
+    reviews = repo.list_reviews(episode_id)
+    drawings = repo.list_drawings(episode_id)
+    return {
+        "episode": ep,
+        "decisions": decisions,
+        "reviews": reviews,
+        "drawings": drawings,
+    }
+
+
 # 参数确认页元数据（中文解释、合理范围、来源、影响）
 PARAMETER_META = [
     {"key": "pinbar.min_rejection_wick_to_body", "name": "Pinbar 影线/实体比例", "unit": "倍", "min": 1.0, "max": 4.0, "source": "PROVISIONAL_ENGINEERING_DEFAULT", "desc": "看涨Pinbar下影线长度相对实体的最小倍数", "impact": "越大越严格，信号越少"},

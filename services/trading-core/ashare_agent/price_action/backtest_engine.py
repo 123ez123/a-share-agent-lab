@@ -29,6 +29,8 @@ class TradeRecord:
     return_pct: float
     exit_reason: str
     add_count: int = 0
+    mfe: float = 0.0  # 最大有利波动（%）
+    mae: float = 0.0  # 最大不利波动（%）
 
 
 @dataclass
@@ -102,6 +104,8 @@ class PositionTracker:
 
     def update_mfe_mae(self, bars: List[BarData]):
         if not self.entry_price:
+            return
+        if self.quantity <= 0:  # 空仓不更新
             return
         cur = bars[-1]
         ret = (cur.close - self.entry_price) / self.entry_price if self.entry_price else 0.0
@@ -190,6 +194,7 @@ def run_full_backtest(symbol: str, bars: List[BarData], agent: PriceActionAgent)
                     entry_price=entry, exit_price=fill_price, quantity=tracker.quantity,
                     setup=tracker.entry_setup or "NONE", holding_days=tracker.to_context(window).holding_days,
                     return_pct=round(ret * 100, 2), exit_reason="SELL", add_count=tracker.add_count,
+                    mfe=round(tracker.mfe * 100, 2), mae=round(tracker.mae * 100, 2),
                 )
                 stats.trades.append(trade)
                 stats.exit_reasons["SELL"] = stats.exit_reasons.get("SELL", 0) + 1
@@ -216,6 +221,7 @@ def run_full_backtest(symbol: str, bars: List[BarData], agent: PriceActionAgent)
             entry_price=entry, exit_price=fill_price, quantity=tracker.quantity,
             setup=tracker.entry_setup or "NONE", holding_days=tracker.to_context(bars).holding_days,
             return_pct=round(ret * 100, 2), exit_reason="END_OF_DATA", add_count=tracker.add_count,
+            mfe=round(tracker.mfe * 100, 2), mae=round(tracker.mae * 100, 2),
         )
         stats.trades.append(trade)
         stats.exit_reasons["END_OF_DATA"] = stats.exit_reasons.get("END_OF_DATA", 0) + 1
