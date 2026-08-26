@@ -82,3 +82,4 @@ upstream/
 **/data/2025_holdout_seal.json
 **/data/pool_2024*.json
 **/data/portfolio_2024*.json
+**/data/corporate_actions*.json
