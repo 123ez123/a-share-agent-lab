@@ -1,0 +1,1 @@
+{"type": "rejected_decision_example", "action": "BUY", "position_pct": 0.80, "reason": "示例：仓位超限被硬风控拒绝", "rule_ids": ["PS01"], "note": "仅用于系统测试，不代表用户真实交易方法"}

@@ -1,0 +1,17 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.13, pytest-9.1.1, pluggy-1.6.0 -- D:\codex\gupiao_agent\services\trading-core\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\codex\gupiao_agent\services\trading-core
+configfile: pyproject.toml
+plugins: anyio-4.14.2, asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 6 items
+
+tests/test_core_engine.py::test_indicator_no_future_leakage PASSED       [ 16%]
+tests/test_core_engine.py::test_t_plus_1_and_lot_size_rule PASSED        [ 33%]
+tests/test_core_engine.py::test_limit_up_down_liquidity_rejection PASSED [ 50%]
+tests/test_core_engine.py::test_emergency_stop PASSED                    [ 66%]
+tests/test_core_engine.py::test_agent_flow PASSED                        [ 83%]
+tests/test_core_engine.py::test_strategy_version_isolation PASSED        [100%]
+
+============================== 6 passed in 0.97s ==============================

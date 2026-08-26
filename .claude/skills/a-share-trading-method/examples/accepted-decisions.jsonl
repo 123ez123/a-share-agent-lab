@@ -1,0 +1,1 @@
+{"type": "accepted_decision_example", "action": "BUY", "position_pct": 0.30, "reason": "示例：符合顺势+放量确认的买入", "rule_ids": ["MR01", "EN03"], "note": "仅用于系统测试，不代表用户真实交易方法"}

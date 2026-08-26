@@ -1,0 +1,66 @@
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# API Key / 证券账号
+*api_key*
+*secret*
+
+# 数据库（行情、训练样本、隔离数据）
+**/data/*.db
+**/data/*.db-*
+**/data/quarantine/
+*.sqlite
+*.sqlite3
+
+# 运行时生成的策略版本与训练状态（含用户数据）
+**/data/strategy_versions.json
+**/data/*_strat.json
+**/data/training.db
+
+# 下载行情与缓存
+data/downloads/
+*.parquet
+*.feather
+
+# 日志
+logs/
+*.log
+
+# Python 虚拟环境
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 前端
+node_modules/
+apps/web/dist/
+apps/web/.vite/
+*.tsbuildinfo
+
+# 测试临时文件
+tests/fixtures/*.db
+tests/fixtures/*.db-*
+data/test_*.db
+data/test_*.json
+
+# IDE / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 截图与临时产物（验收截图除外，按需保留）
+temp/
+*.tmp
+
+# 上游开源参考仓库（含完整 git 历史，不作为子模块纳入）
+upstream/

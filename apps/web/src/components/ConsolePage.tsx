@@ -1,0 +1,833 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Play,
+  FastForward,
+  Pause,
+  RefreshCcw,
+  Bot,
+  ShieldAlert,
+  Activity,
+  Database,
+  Cpu,
+  ChevronRight,
+} from 'lucide-react'
+import { NeuralRobotCanvas } from './NeuralRobotCanvas'
+import { LightweightCandleChart, type MaskedBarItem } from './LightweightCandleChart'
+import { useLabStore, selectLogs, selectState, type LabEvent, type AgentVisualState } from '@/stores/lab-store'
+
+const API = 'http://127.0.0.1:8000'
+
+/* ================= 类型 ================= */
+interface AccountData {
+  cash: number
+  total_equity: number
+  market_value: number
+  pnl: number
+  pnl_ratio: number
+  max_drawdown: number
+  total_trades: number
+  training_rounds: number
+  risk_reject_count: number
+  rule_compliance_pct: number
+  ai_human_alignment_pct: number
+  active_strategy: string
+}
+
+interface VersionItem {
+  version_tag: string
+  name: string
+  status: string
+  is_active: boolean
+  val_return_pct?: number
+  max_drawdown_pct?: number
+  sharpe_ratio?: number
+  recommendation?: string
+  explanation?: string
+}
+
+interface IterationData {
+  active_version: string
+  timeline: VersionItem[]
+}
+
+const EMPTY_ACCOUNT: AccountData = {
+  cash: 100000,
+  total_equity: 100000,
+  market_value: 0,
+  pnl: 0,
+  pnl_ratio: 0,
+  max_drawdown: 0,
+  total_trades: 0,
+  training_rounds: 0,
+  risk_reject_count: 0,
+  rule_compliance_pct: 0,
+  ai_human_alignment_pct: 0,
+  active_strategy: 'V1.0',
+}
+
+/* ================= 工具 ================= */
+function fmtTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '--:--:--'
+  return d.toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+const AGENT_LABEL: Record<string, string> = {
+  technical: '技术分析',
+  trader: '交易决策',
+  'risk-gate': '硬风控',
+  'risk-reviewer': '风控复核',
+  'memory-reviewer': '记忆复盘',
+  evaluator: '验证器',
+  system: '系统',
+  human: '人工',
+}
+
+function agentLabel(agent: string): string {
+  return AGENT_LABEL[agent] ?? agent
+}
+
+/* ================= 顶部状态栏 ================= */
+function StatusBar({ account }: { account: AccountData }) {
+  const state = useLabStore(selectState)
+  const isEmergencyStopped = useLabStore((s) => s.isEmergencyStopped)
+
+  const stateColor: Record<AgentVisualState, string> = {
+    IDLE: '#00d8ff',
+    LOADING_DATA: '#00d8ff',
+    REPLAYING: '#00d8ff',
+    TECHNICAL_ANALYSIS: '#00d8ff',
+    GENERATING_INTENT: '#8b7bff',
+    RISK_REVIEW: '#ffb84d',
+    RISK_REJECTED: '#ff4d5e',
+    ORDER_SIMULATING: '#ffb84d',
+    ORDER_FILLED: '#00e6a7',
+    ORDER_UNFILLED: '#ffb84d',
+    POSITION_MONITORING: '#00e6a7',
+    REFLECTING: '#ffb84d',
+    PROPOSING_ITERATION: '#8b7bff',
+    VALIDATING_CANDIDATE: '#8b7bff',
+    ITERATION_ACCEPTED: '#00e6a7',
+    ITERATION_REJECTED: '#ff4d5e',
+    EMERGENCY_STOP: '#ff4d5e',
+    ERROR: '#ff4d5e',
+  }
+
+  const chips: { icon: React.ReactNode; label: string; value: string; color: string }[] = [
+    { icon: <Activity size={12} />, label: '运行模式', value: '历史盲测', color: '#00d8ff' },
+    { icon: <Database size={12} />, label: '数据', value: '已连接', color: '#00e6a7' },
+    { icon: <Cpu size={12} />, label: 'LLM', value: 'Mock 模式', color: '#ffb84d' },
+  ]
+
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-700/40 bg-[#0a1020] px-4">
+      {/* 品牌 */}
+      <div className="flex items-center gap-3">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/30 bg-cyan-400/10">
+          <Activity size={16} className="text-cyan-300" />
+        </div>
+        <div className="leading-tight">
+          <div className="text-[14px] font-semibold tracking-wide text-slate-100">
+            A-SHARE AGENT LAB
+          </div>
+          <div className="text-[11px] text-slate-500">神经网络 AI 交易训练舱</div>
+        </div>
+      </div>
+
+      {/* 状态 chips */}
+      <div className="flex items-center gap-5">
+        {chips.map((c) => (
+          <div key={c.label} className="flex items-center gap-1.5 text-[12px]">
+            <span style={{ color: c.color }}>{c.icon}</span>
+            <span className="text-slate-500">{c.label}</span>
+            <span className="lab-mono" style={{ color: c.color }}>
+              {c.value}
+            </span>
+          </div>
+        ))}
+
+        <div className="flex items-center gap-1.5 text-[12px]">
+          <span className="text-slate-500">Agent</span>
+          <span className="flex items-center gap-1.5">
+            <span
+              className="inline-block h-2 w-2 rounded-full"
+              style={{ background: stateColor[state], boxShadow: `0 0 7px ${stateColor[state]}` }}
+            />
+            <span className="lab-mono uppercase" style={{ color: stateColor[state] }}>
+              {state}
+            </span>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 text-[12px]">
+          <span className="text-slate-500">策略版本</span>
+          <span className="lab-mono rounded border border-cyan-400/30 bg-cyan-400/10 px-1.5 py-0.5 text-cyan-300">
+            {account.active_strategy}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 text-[12px]">
+          <span className="text-slate-500">账户</span>
+          <span className="lab-mono text-slate-100">¥{account.total_equity.toLocaleString('zh-CN')}</span>
+          <span className={`lab-mono ${account.pnl >= 0 ? 'text-[#ff4d5e]' : 'text-[#00e6a7]'}`}>
+            {account.pnl >= 0 ? '+' : ''}
+            {account.pnl_ratio.toFixed(2)}%
+          </span>
+        </div>
+
+        <EmergencyStopButton stopped={isEmergencyStopped} />
+      </div>
+    </header>
+  )
+}
+
+function EmergencyStopButton({ stopped }: { stopped: boolean }) {
+  const setEmergencyStopped = useLabStore((s) => s.setEmergencyStopped)
+  const [busy, setBusy] = useState(false)
+
+  const toggle = async () => {
+    setBusy(true)
+    try {
+      await fetch(`${API}/api/system/emergency-stop?enable=${!stopped}`, { method: 'POST' })
+      setEmergencyStopped(!stopped)
+    } catch {
+      /* ignore */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <button
+      onClick={toggle}
+      disabled={busy}
+      className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-medium transition ${
+        stopped
+          ? 'animate-pulse border-red-500/60 bg-red-500/20 text-red-300'
+          : 'border-red-500/30 bg-red-500/5 text-red-400 hover:bg-red-500/15'
+      }`}
+    >
+      <ShieldAlert size={13} />
+      {stopped ? '解除紧急停止' : '紧急熔断'}
+    </button>
+  )
+}
+
+/* ================= 左侧：机器人 + Agent 节点 ================= */
+const AGENT_ROWS = [
+  { key: 'technical', label: '技术分析', desc: 'K线结构 / 均线 / 量价', color: '#00d8ff', stateKey: 'TECHNICAL_ANALYSIS' as AgentVisualState },
+  { key: 'trader', label: '交易决策', desc: 'TradeIntent 结构化生成', color: '#8b7bff', stateKey: 'GENERATING_INTENT' as AgentVisualState },
+  { key: 'risk', label: '硬风控', desc: 'T+1 / 涨跌停 / 仓位红线', color: '#ff4d5e', stateKey: 'RISK_REVIEW' as AgentVisualState },
+  { key: 'memory', label: '记忆复盘', desc: '错误样本 / 候选规则迭代', color: '#ffb84d', stateKey: 'REFLECTING' as AgentVisualState },
+]
+
+function AgentNodeList() {
+  const state = useLabStore(selectState)
+
+  const nodeStatus = (row: (typeof AGENT_ROWS)[number]): { text: string; active: boolean } => {
+    if (row.stateKey === state) return { text: '工作中', active: true }
+    if (state === 'RISK_REJECTED' && row.key === 'risk') return { text: '风控拒绝', active: true }
+    if (state === 'ITERATION_ACCEPTED' && row.key === 'memory') return { text: '写入记忆', active: true }
+    if (state === 'ERROR') return { text: '异常', active: row.key === 'risk' }
+    return { text: '待命', active: false }
+  }
+
+  return (
+    <div className="lab-panel p-3">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="lab-panel-title">Agent 协同节点</span>
+        <span className="lab-panel-kicker">MULTI-AGENT</span>
+      </div>
+      <div className="space-y-1.5">
+        {AGENT_ROWS.map((row) => {
+          const st = nodeStatus(row)
+          return (
+            <div
+              key={row.key}
+              className={`flex items-center justify-between rounded-md border px-2.5 py-2 transition ${
+                st.active ? 'border-slate-600/50 bg-slate-800/40' : 'border-slate-700/30 bg-slate-900/20'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${st.active ? 'lab-blink' : ''}`}
+                  style={{ background: row.color, boxShadow: st.active ? `0 0 8px ${row.color}` : 'none' }}
+                />
+                <div>
+                  <div className="text-[13px] font-medium text-slate-200">{row.label}</div>
+                  <div className="text-[11px] text-slate-500">{row.desc}</div>
+                </div>
+              </div>
+              <span
+                className="lab-mono text-[11px]"
+                style={{ color: st.active ? row.color : '#4a5670' }}
+              >
+                {st.text}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/* ================= 中部：控制条 ================= */
+interface ControlBarProps {
+  onStart: () => void
+  onStep: (n: number) => void
+  onAutoplay: () => void
+  onBuy: () => void
+  onSell: () => void
+  onAgent: () => void
+  hasEpisode: boolean
+  isStarting: boolean
+  isAutoplaying: boolean
+  isAgentBusy: boolean
+}
+
+function ControlBar({
+  onStart,
+  onStep,
+  onAutoplay,
+  onBuy,
+  onSell,
+  onAgent,
+  hasEpisode,
+  isStarting,
+  isAutoplaying,
+  isAgentBusy,
+}: ControlBarProps) {
+  return (
+    <div className="lab-panel flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
+      {/* 回放控制 */}
+      <div className="flex items-center gap-2">
+        <ControlButton onClick={onStart} disabled={isStarting} primary>
+          <RefreshCcw size={13} />
+          {isStarting ? '启动中…' : '随机新局'}
+        </ControlButton>
+        <ControlButton onClick={() => onStep(1)} disabled={!hasEpisode}>
+          <Play size={13} />
+          下一根
+        </ControlButton>
+        <ControlButton onClick={() => onStep(5)} disabled={!hasEpisode}>
+          <FastForward size={13} />
+          前进5根
+        </ControlButton>
+        <ControlButton onClick={onAutoplay} disabled={!hasEpisode} accent={isAutoplaying}>
+          {isAutoplaying ? <Pause size={13} /> : <Play size={13} />}
+          {isAutoplaying ? '暂停' : '自动播放'}
+        </ControlButton>
+      </div>
+
+      {/* 交易操作 */}
+      <div className="flex items-center gap-2">
+        <TradeButton onClick={onBuy} disabled={!hasEpisode} tone="buy">
+          买入 30%
+        </TradeButton>
+        <TradeButton onClick={onSell} disabled={!hasEpisode} tone="sell">
+          卖出全部
+        </TradeButton>
+        <TradeButton onClick={onAgent} disabled={!hasEpisode || isAgentBusy} tone="ai">
+          <Bot size={13} />
+          {isAgentBusy ? 'AI 分析中…' : '让 AI 分析'}
+        </TradeButton>
+      </div>
+    </div>
+  )
+}
+
+function ControlButton({
+  children,
+  onClick,
+  disabled,
+  primary,
+  accent,
+}: {
+  children: React.ReactNode
+  onClick: () => void
+  disabled?: boolean
+  primary?: boolean
+  accent?: boolean
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+        primary
+          ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200 hover:bg-cyan-400/25'
+          : accent
+          ? 'border-amber-400/40 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
+          : 'border-slate-600/50 bg-slate-800/50 text-slate-300 hover:bg-slate-700/50'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+function TradeButton({
+  children,
+  onClick,
+  disabled,
+  tone,
+}: {
+  children: React.ReactNode
+  onClick: () => void
+  disabled?: boolean
+  tone: 'buy' | 'sell' | 'ai'
+}) {
+  const tones = {
+    buy: 'border-[#ff4d5e]/40 bg-[#ff4d5e]/10 text-[#ff8a94] hover:bg-[#ff4d5e]/20',
+    sell: 'border-[#00e6a7]/40 bg-[#00e6a7]/10 text-[#00e6a7] hover:bg-[#00e6a7]/20',
+    ai: 'border-violet-400/40 bg-violet-400/10 text-violet-300 hover:bg-violet-400/20',
+  }
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-1.5 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${tones[tone]}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+/* ================= 右侧：事件流日志 ================= */
+function EventLog() {
+  const logs = useLabStore(selectLogs)
+  const [filter, setFilter] = useState<string>('all')
+
+  const filtered = filter === 'all' ? logs : logs.filter((l) => l.agent === filter)
+
+  return (
+    <div className="lab-panel flex h-full flex-col overflow-hidden">
+      <div className="flex items-center justify-between border-b border-slate-700/40 px-3 py-2">
+        <span className="lab-panel-title">实时事件流</span>
+        <span className="lab-panel-kicker">WEBSOCKET</span>
+      </div>
+
+      {/* 筛选 */}
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-700/30 px-3 py-2">
+        {['all', 'technical', 'trader', 'risk-gate', 'memory-reviewer', 'system'].map((a) => (
+          <button
+            key={a}
+            onClick={() => setFilter(a)}
+            className={`rounded border px-2 py-0.5 text-[11px] transition ${
+              filter === a
+                ? 'border-cyan-400/40 bg-cyan-400/10 text-cyan-300'
+                : 'border-slate-700/40 text-slate-500 hover:text-slate-300'
+            }`}
+          >
+            {a === 'all' ? '全部' : agentLabel(a)}
+          </button>
+        ))}
+      </div>
+
+      {/* 事件流 */}
+      <div className="lab-scroll flex-1 overflow-y-auto px-3 py-2">
+        {filtered.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-[12px] text-slate-600">
+            尚无事件 · 等待训练开始
+          </div>
+        ) : (
+          <div className="relative space-y-0 pl-4">
+            {/* 时间轴竖线 */}
+            <div className="absolute left-[3px] top-1 bottom-1 w-px bg-slate-700/40" />
+            {filtered.map((e) => (
+              <EventRow key={`${e.sequence}-${e.event_id}`} event={e} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function EventRow({ event }: { event: LabEvent }) {
+  const dotClass =
+    event.severity === 'error'
+      ? 'lab-dot-error'
+      : event.severity === 'warning'
+      ? 'lab-dot-warning'
+      : event.severity === 'success'
+      ? 'lab-dot-success'
+      : 'lab-dot-info'
+
+  const duration = event.metrics?.duration_ms ?? event.metrics?.token_count ?? null
+
+  return (
+    <div className="lab-fade-in relative py-1.5">
+      <span className={`lab-dot absolute -left-[4px] ${dotClass}`} />
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="lab-mono text-slate-500">{fmtTime(event.timestamp)}</span>
+        <span
+          className="font-medium"
+          style={{
+            color:
+              event.severity === 'error'
+                ? '#ff4d5e'
+                : event.severity === 'warning'
+                ? '#ffb84d'
+                : event.severity === 'success'
+                ? '#00e6a7'
+                : '#00d8ff',
+          }}
+        >
+          {agentLabel(event.agent)}
+        </span>
+        {duration !== null && duration !== undefined && (
+          <span className="lab-mono text-slate-600">{String(duration)}</span>
+        )}
+      </div>
+      <p className="mt-0.5 text-[12.5px] leading-relaxed text-slate-300">{event.message}</p>
+      {event.rule_ids && event.rule_ids.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {event.rule_ids.map((r) => (
+            <span
+              key={r}
+              className="lab-mono rounded border border-slate-700/50 bg-slate-800/50 px-1 py-px text-[10px] text-cyan-300/80"
+            >
+              {r}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ================= 底部：训练指标 ================= */
+interface MetricsBarProps {
+  account: AccountData
+  iteration: IterationData | null
+  loading: boolean
+}
+
+function MetricsBar({ account, iteration, loading }: MetricsBarProps) {
+  const metricCards = [
+    { label: '训练轮数', value: String(account.training_rounds), mono: true },
+    { label: '当前策略版本', value: account.active_strategy, mono: true },
+    { label: '验证集超额收益', value: '—', mono: true },
+    { label: '最大回撤', value: `${account.max_drawdown.toFixed(1)}%`, mono: true, tone: 'warn' },
+    { label: '规则遵守率', value: `${account.rule_compliance_pct.toFixed(1)}%`, mono: true, tone: 'ok' },
+    { label: '用户/AI一致率', value: account.training_rounds > 0 ? `${account.ai_human_alignment_pct.toFixed(1)}%` : '—', mono: true },
+  ]
+
+  const hasTimeline = iteration && iteration.timeline.length > 1
+
+  return (
+    <div className="lab-panel px-4 py-2.5">
+      <div className="flex h-full items-stretch gap-4">
+        {/* 六个核心指标 */}
+        <div className="grid flex-1 grid-cols-6 gap-3">
+          {metricCards.map((m) => (
+            <div
+              key={m.label}
+              className="flex flex-col justify-center rounded-md border border-slate-700/30 bg-slate-900/30 px-3 py-1.5"
+            >
+              <span className="text-[11px] text-slate-500">{m.label}</span>
+              <span
+                className={`mt-0.5 text-[18px] font-semibold ${
+                  m.mono ? 'lab-mono' : ''
+                } ${
+                  m.tone === 'warn'
+                    ? 'text-amber-300'
+                    : m.tone === 'ok'
+                    ? 'text-emerald-300'
+                    : 'text-slate-100'
+                }`}
+              >
+                {m.value}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* 迭代时间轴 */}
+        <div className="flex w-[340px] shrink-0 flex-col justify-center border-l border-slate-700/40 pl-4">
+          <div className="mb-1 flex items-center justify-between">
+            <span className="lab-panel-kicker">迭代有效性</span>
+            {loading && <span className="lab-mono text-[10px] text-slate-600">加载中…</span>}
+          </div>
+          {!hasTimeline ? (
+            <div className="text-[12px] leading-relaxed text-slate-500">
+              尚无训练结果
+              <br />
+              <span className="text-[11px] text-slate-600">完成历史训练后生成迭代报告</span>
+            </div>
+          ) : (
+            <IterationTimeline items={iteration!.timeline} />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function IterationTimeline({ items }: { items: VersionItem[] }) {
+  return (
+    <div className="flex items-center gap-1">
+      {items.map((v, i) => {
+        const isActive = v.is_active
+        const isCandidate = v.status === 'CANDIDATE'
+        const isRejected = v.status === 'REJECTED'
+        const color = isActive ? '#00d8ff' : isCandidate ? '#8b7bff' : isRejected ? '#ff4d5e' : '#4a5670'
+        return (
+          <div key={v.version_tag} className="flex items-center gap-1">
+            <div className="flex flex-col items-center">
+              <span
+                className="lab-mono rounded border px-1.5 py-0.5 text-[11px]"
+                style={{
+                  color,
+                  borderColor: `${color}55`,
+                  background: `${color}14`,
+                  boxShadow: isActive || isCandidate ? `0 0 8px ${color}40` : 'none',
+                }}
+              >
+                {v.version_tag}
+              </span>
+              <span className="mt-0.5 text-[10px] text-slate-500">
+                {isActive ? 'ACTIVE' : isCandidate ? '候选' : isRejected ? '已否决' : '归档'}
+              </span>
+            </div>
+            {i < items.length - 1 && <ChevronRight size={12} className="text-slate-600" />}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/* ================= 主组件 ================= */
+export function ConsolePage() {
+  const [bars, setBars] = useState<MaskedBarItem[]>([])
+  const [warmupLen, setWarmupLen] = useState(120)
+  const [hasEpisode, setHasEpisode] = useState(false)
+  const [isStarting, setIsStarting] = useState(false)
+  const [isAutoplaying, setIsAutoplaying] = useState(false)
+  const [isAgentBusy, setIsAgentBusy] = useState(false)
+  const [revealed, setRevealed] = useState<Record<string, string> | null>(null)
+  const [account, setAccount] = useState<AccountData>(EMPTY_ACCOUNT)
+  const [iteration, setIteration] = useState<IterationData | null>(null)
+  const [iterLoading, setIterLoading] = useState(true)
+
+  const pushEvent = useLabStore((s) => s.pushEvent)
+  const setEpisodeId = useLabStore((s) => s.setEpisodeId)
+  const setState = useLabStore((s) => s.setState)
+  const autoplayRef = useRef<number | null>(null)
+
+  /* WebSocket 事件接入 */
+  useEffect(() => {
+    const ws = new WebSocket('ws://127.0.0.1:8000/ws/training-events')
+    ws.onmessage = (msg) => {
+      try {
+        const evt = JSON.parse(msg.data) as LabEvent
+        pushEvent(evt)
+      } catch {
+        /* ignore */
+      }
+    }
+    ws.onopen = () => {
+      // 连接后拉取真实日志，确保刷新后状态恢复
+      fetch(`${API}/api/logs?limit=100`)
+        .then((r) => r.json())
+        .then((events: LabEvent[]) => {
+          events.forEach((e) => pushEvent(e))
+        })
+        .catch(() => {})
+    }
+    return () => {
+      ws.close()
+    }
+  }, [pushEvent])
+
+  const fetchAccount = useCallback(async () => {
+    try {
+      const r = await fetch(`${API}/api/dashboard/summary`)
+      setAccount(await r.json())
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const fetchIteration = useCallback(async () => {
+    try {
+      const r = await fetch(`${API}/api/dashboard/iteration`)
+      setIteration(await r.json())
+    } catch {
+      /* ignore */
+    } finally {
+      setIterLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const t = window.setInterval(fetchAccount, 3000)
+    return () => window.clearInterval(t)
+  }, [fetchAccount])
+
+  // 首次加载延迟到事件循环之后，避免 effect 内同步 setState
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      fetchAccount()
+      fetchIteration()
+    }, 0)
+    return () => window.clearTimeout(id)
+  }, [fetchAccount, fetchIteration])
+
+  const handleStart = async () => {
+    setIsStarting(true)
+    setRevealed(null)
+    setState('LOADING_DATA')
+    try {
+      const res = await fetch(`${API}/api/replay/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ max_steps: 60 }),
+      })
+      const data = await res.json()
+      setEpisodeId(data.episode_id)
+      setWarmupLen(data.warmup_len)
+      setBars(data.visible_bars ?? [])
+      setHasEpisode(true)
+      setState('REPLAYING')
+    } catch {
+      setState('ERROR')
+    } finally {
+      setIsStarting(false)
+      fetchAccount()
+    }
+  }
+
+  const handleStep = useCallback(
+    async (n: number) => {
+      try {
+        const res = await fetch(`${API}/api/replay/step?steps=${n}`, { method: 'POST' })
+        const data = await res.json()
+        setBars(data.all_visible_bars ?? data.visible_bars ?? [])
+        if (data.revealed) {
+          setRevealed(data.revealed)
+          setState('REFLECTING')
+        }
+        fetchAccount()
+      } catch {
+        /* ignore */
+      }
+    },
+    [fetchAccount, setState]
+  )
+
+  const toggleAutoplay = useCallback(() => {
+    if (isAutoplaying) {
+      if (autoplayRef.current) {
+        window.clearInterval(autoplayRef.current)
+        autoplayRef.current = null
+      }
+      setIsAutoplaying(false)
+      return
+    }
+    setIsAutoplaying(true)
+    autoplayRef.current = window.setInterval(() => {
+      handleStep(1)
+    }, 900)
+  }, [isAutoplaying, handleStep])
+
+  useEffect(() => {
+    return () => {
+      if (autoplayRef.current) window.clearInterval(autoplayRef.current)
+    }
+  }, [])
+
+  const handleHuman = async (action: 'BUY' | 'SELL') => {
+    try {
+      await fetch(`${API}/api/decisions/human`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          position_pct: action === 'BUY' ? 0.3 : 1.0,
+          reason: action === 'BUY' ? '用户控制台手动买入' : '用户控制台手动卖出',
+        }),
+      })
+      fetchAccount()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const handleAgent = async () => {
+    setIsAgentBusy(true)
+    try {
+      await fetch(`${API}/api/decisions/agent`, { method: 'POST' })
+      fetchAccount()
+    } catch {
+      /* ignore */
+    } finally {
+      setIsAgentBusy(false)
+    }
+  }
+
+  return (
+    <div className="lab-root flex h-[100dvh] flex-col overflow-hidden">
+      <StatusBar account={account} />
+
+      {/* 主要工作区 */}
+      <main className="grid min-h-0 flex-1 grid-cols-12 gap-3 p-3">
+        {/* 左：机器人 + Agent 节点 */}
+        <section className="col-span-3 flex min-h-0 flex-col gap-3">
+          <div className="min-h-0 flex-[1.35]">
+            <NeuralRobotCanvas />
+          </div>
+          <div className="flex-[1]">
+            <AgentNodeList />
+          </div>
+        </section>
+
+        {/* 中：K线 + 控制条 */}
+        <section className="col-span-6 flex min-h-0 flex-col gap-3">
+          <div className="min-h-0 flex-1">
+            <LightweightCandleChart
+              bars={bars}
+              warmupLen={warmupLen}
+              onStart={handleStart}
+              isStarting={isStarting}
+            />
+          </div>
+          <ControlBar
+            onStart={handleStart}
+            onStep={handleStep}
+            onAutoplay={toggleAutoplay}
+            onBuy={() => handleHuman('BUY')}
+            onSell={() => handleHuman('SELL')}
+            onAgent={handleAgent}
+            hasEpisode={hasEpisode}
+            isStarting={isStarting}
+            isAutoplaying={isAutoplaying}
+            isAgentBusy={isAgentBusy}
+          />
+          {revealed && (
+            <div className="lab-fade-in rounded-lg border border-cyan-400/30 bg-cyan-400/5 px-3 py-2 text-[12.5px]">
+              <span className="text-cyan-300">盲测揭晓：</span>
+              <span className="text-slate-200">
+                {revealed.symbol_name}（{revealed.symbol}）· {revealed.start_date} ~ {revealed.current_date}
+              </span>
+              <span className="ml-2 text-slate-500">复盘样本已记录</span>
+            </div>
+          )}
+        </section>
+
+        {/* 右：事件流 */}
+        <section className="col-span-3 min-h-0">
+          <EventLog />
+        </section>
+      </main>
+
+      {/* 底部：训练指标 */}
+      <footer className="shrink-0 px-3 pb-3">
+        <MetricsBar account={account} iteration={iteration} loading={iterLoading} />
+      </footer>
+    </div>
+  )
+}
