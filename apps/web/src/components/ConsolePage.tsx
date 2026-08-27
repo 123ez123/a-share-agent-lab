@@ -681,6 +681,8 @@ export function ConsolePage() {
   const pushEvent = useLabStore((s) => s.pushEvent)
   const setEpisodeId = useLabStore((s) => s.setEpisodeId)
   const episodeId = useLabStore((s) => s.episodeId)
+  const enable3D = useLabStore((s) => s.enable3D)
+  const toggle3D = useLabStore((s) => s.toggle3D)
   const setState = useLabStore((s) => s.setState)
   const autoplayRef = useRef<number | null>(null)
   const [view, setView] = useState<'training' | 'episodes' | 'comparison' | 'params'>('training')
@@ -958,6 +960,14 @@ export function ConsolePage() {
             {t.label}
           </button>
         ))}
+        <button
+          onClick={toggle3D}
+          className={`ml-auto rounded px-3 py-1 text-[12px] transition ${
+            enable3D ? 'text-amber-300' : 'text-emerald-300'
+          }`}
+        >
+          {enable3D ? '关闭3D特效（省电）' : '开启3D特效'}
+        </button>
       </nav>
 
       {/* 面板视图 */}

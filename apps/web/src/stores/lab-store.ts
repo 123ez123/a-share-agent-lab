@@ -46,11 +46,13 @@ interface LabState {
   logs: LabEvent[]
   episodeId: string
   isEmergencyStopped: boolean
+  enable3D: boolean
   // Actions
   setState: (s: AgentVisualState) => void
   pushEvent: (e: LabEvent) => void
   setEpisodeId: (id: string) => void
   setEmergencyStopped: (v: boolean) => void
+  toggle3D: () => void
   clearLogs: () => void
 }
 
@@ -60,7 +62,9 @@ export const useLabStore = create<LabState>((set) => ({
   logs: [],
   episodeId: '',
   isEmergencyStopped: false,
+  enable3D: true,
   setState: (s) => set({ state: s }),
+  toggle3D: () => set((st) => ({ enable3D: !st.enable3D })),
   pushEvent: (e) =>
     set((st) => {
       // 断线重放与主动拉取可能产生重复事件，按 sequence 去重

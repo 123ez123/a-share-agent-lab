@@ -291,6 +291,7 @@ function Scene({ state }: { state: AgentVisualState }) {
 
 export const NeuralRobotCanvas = memo(function NeuralRobotCanvas() {
   const state = useLabStore(selectState)
+  const enable3D = useLabStore((s) => s.enable3D)
   return (
     <div className="relative h-full w-full overflow-hidden rounded-xl border border-slate-700/40 bg-[#050814]">
       <div className="pointer-events-none absolute inset-0 lab-grid-bg opacity-60" />
@@ -305,7 +306,7 @@ export const NeuralRobotCanvas = memo(function NeuralRobotCanvas() {
           />
         </span>
         <span className="lab-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-          Neural Core · {state}
+          Neural Core · {state} {!enable3D && '· 3D OFF'}
         </span>
       </div>
       {/* 四周 Agent 标签（HTML 覆盖层） */}
@@ -321,13 +322,27 @@ export const NeuralRobotCanvas = memo(function NeuralRobotCanvas() {
       <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-[130%] -translate-y-1/2 text-[11px] font-medium text-amber-300/80">
         记忆复盘
       </div>
-      <Canvas
-        dpr={[1, 1.75]}
-        camera={{ position: [0, 0, 5.2], fov: 48 }}
-        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-      >
-        <Scene state={state} />
-      </Canvas>
+      {enable3D ? (
+        <Canvas
+          dpr={[1, 1.75]}
+          camera={{ position: [0, 0, 5.2], fov: 48 }}
+          gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+        >
+          <Scene state={state} />
+        </Canvas>
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div
+            className="flex h-24 w-24 items-center justify-center rounded-full border-2"
+            style={{ borderColor: STATE_COLOR[state], boxShadow: `0 0 30px ${STATE_COLOR[state]}40` }}
+          >
+            <div
+              className="h-10 w-10 rounded-full"
+              style={{ background: STATE_COLOR[state], boxShadow: `0 0 20px ${STATE_COLOR[state]}` }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 })
