@@ -1,27 +1,34 @@
 @echo off
-chcp 65001 >nul
-title A股价格行为交易系统 - 启动器
+title A-Share Trading Lab - Launcher
 echo ============================================
-echo   A股价格行为交易系统 一键启动
+echo   A-Share Price Action Trading Lab
+echo   One-click Start / Restart
 echo ============================================
 echo.
-
 cd /d "%~dp0.."
 
-echo [1/2] 启动后端 (端口 8000)...
-start "A股后端API" cmd /k "cd /d %~dp0..\services\trading-core && .venv\Scripts\python.exe -m uvicorn ashare_agent.api.server:app --host 127.0.0.1 --port 8000"
+echo [0/3] Killing old services on ports 8000/5173 ...
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr :8000 ^| findstr LISTENING') do taskkill /f /pid %%a >nul 2>&1
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr :5173 ^| findstr LISTENING') do taskkill /f /pid %%a >nul 2>&1
+ping -n 3 127.0.0.1 >nul
+echo   Done.
+echo.
 
-echo [2/2] 启动前端 (端口 5173)...
-start "A股前端训练舱" cmd /k "cd /d %~dp0..\apps\web && npx vite --port 5173 --host 127.0.0.1"
+echo [1/3] Starting backend  (port 8000) ...
+start "Backend API" cmd /k "cd /d %~dp0..\services\trading-core && .venv\Scripts\python.exe -m uvicorn ashare_agent.api.server:app --host 127.0.0.1 --port 8000"
 
-timeout /t 5 >nul
+echo [2/3] Starting frontend (port 5173) ...
+start "Frontend Lab" cmd /k "cd /d %~dp0..\apps\web && npx vite --port 5173 --host 127.0.0.1"
+
+echo [3/3] Waiting for services (8s) ...
+ping -n 9 127.0.0.1 >nul
 echo.
 echo ============================================
-echo   启动完成！
-echo   前端: http://127.0.0.1:5173
-echo   后端: http://127.0.0.1:8000/docs
+echo   ALL SET!
+echo   Frontend: http://127.0.0.1:5173
+echo   Backend : http://127.0.0.1:8000/docs
 echo ============================================
 echo.
-echo 关闭：分别关闭两个弹出的黑色窗口即可。
-echo.
+start "" http://127.0.0.1:5173
+echo To stop: close the two black windows, or run scripts\stop_all.bat
 pause
