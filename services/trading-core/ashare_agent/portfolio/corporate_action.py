@@ -37,16 +37,26 @@ def dividend_tax_rate(holding_days: int) -> float:
     return 0.0
 
 
-def compute_cash_dividend(
+def compute_cash_dividend_before_tax(
     quantity: int,
     cash_before_tax: float,
+) -> float:
+    """派息日记税前现金分红（全额，不提前扣税）。"""
+    return round(quantity * cash_before_tax, 2)
+
+
+def compute_dividend_tax_on_sale(
+    before_tax: float,
     holding_days: int,
-) -> Tuple[float, float, float]:
-    """计算现金分红（税前、税、税后）。"""
-    before_tax = quantity * cash_before_tax
+) -> Tuple[float, float]:
+    """卖出时按 FIFO 批次的实际持股期限扣税。
+
+    持股<=1月 20%，1月~1年 10%，>1年 免税。
+    返回 (税, 税后)。
+    """
     tax = before_tax * dividend_tax_rate(holding_days)
     after_tax = before_tax - tax
-    return round(before_tax, 2), round(tax, 2), round(after_tax, 2)
+    return round(tax, 2), round(after_tax, 2)
 
 
 def apply_stock_distribution(

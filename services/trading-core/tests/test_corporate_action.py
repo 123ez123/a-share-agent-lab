@@ -2,37 +2,47 @@
 import pytest
 
 from ashare_agent.portfolio.corporate_action import (
-    dividend_tax_rate, compute_cash_dividend, apply_stock_distribution,
-    PositionLotTracker,
+    dividend_tax_rate, compute_cash_dividend_before_tax, compute_dividend_tax_on_sale,
+    apply_stock_distribution, PositionLotTracker,
 )
 
 
-def test_cash_dividend_basic():
-    """持有1000股，税前每股派息0.5元（持股超1年免税）。"""
-    before, tax, after = compute_cash_dividend(1000, 0.5, 400)
+def test_cash_dividend_before_tax_full():
+    """派息日记税前现金（全额，不提前扣税）。"""
+    before = compute_cash_dividend_before_tax(1000, 0.5)
     assert before == pytest.approx(500.0)
-    assert after == pytest.approx(500.0)  # 持股超1年免税
 
 
 def test_tax_rate_20_percent():
-    """持股20天 → 20%税。"""
+    """持股20天卖出 → 20%税。"""
     assert dividend_tax_rate(20) == 0.20
-    before, tax, after = compute_cash_dividend(1000, 0.5, 20)
-    assert tax == pytest.approx(100.0)  # 500 * 20%
+    tax, after = compute_dividend_tax_on_sale(500.0, 20)
+    assert tax == pytest.approx(100.0)
     assert after == pytest.approx(400.0)
 
 
 def test_tax_rate_10_percent():
-    """持股40天 → 10%税。"""
+    """持股40天卖出 → 10%税。"""
     assert dividend_tax_rate(40) == 0.10
-    before, tax, after = compute_cash_dividend(1000, 0.5, 40)
+    tax, after = compute_dividend_tax_on_sale(500.0, 40)
     assert tax == pytest.approx(50.0)
     assert after == pytest.approx(450.0)
 
 
 def test_tax_rate_over_one_year_free():
-    """持股超1年 → 免税。"""
+    """持股超1年卖出 → 免税。"""
     assert dividend_tax_rate(400) == 0.0
+    tax, after = compute_dividend_tax_on_sale(500.0, 400)
+    assert tax == pytest.approx(0.0)
+    assert after == pytest.approx(500.0)
+
+
+def test_no_tax_until_sale():
+    """派息后继续持有，不提前扣税（跨年未卖出不扣税）。"""
+    before = compute_cash_dividend_before_tax(1000, 0.5)
+    assert before == pytest.approx(500.0)
+    # 未卖出，不调用扣税函数 → 税为0，现金保持税前
+    # 只有卖出时才 compute_dividend_tax_on_sale
 
 
 def test_fifo_tax_lots():

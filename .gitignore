@@ -83,3 +83,5 @@ upstream/
 **/data/pool_2024*.json
 **/data/portfolio_2024*.json
 **/data/corporate_actions*.json
+**/data/corporate_action*.json
+**/data/corrected_2024*.json
