@@ -88,3 +88,4 @@ upstream/
 **/data/pay_date_report.json
 **/data/crosscheck*.json
 **/data/corporate_action_ledger.json
+apps/web/check.mjs
