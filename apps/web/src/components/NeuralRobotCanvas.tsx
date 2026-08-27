@@ -80,6 +80,10 @@ function RobotRig({ state }: RobotRigProps) {
   const rightEyeRef = useRef<THREE.Mesh>(null)
   const nodeRef = useRef<THREE.InstancedMesh>(null)
   const pulseRef = useRef<THREE.InstancedMesh>(null)
+  // 预分配临时对象，避免 useFrame 每帧分配导致 GC 卡顿
+  const tmpColor = useRef(new THREE.Color())
+  const tmpDummy = useRef(new THREE.Object3D())
+  const tmpVector = useRef(new THREE.Vector3())
 
   const accent = STATE_COLOR[state]
 
@@ -152,24 +156,26 @@ function RobotRig({ state }: RobotRigProps) {
     if (leftEyeRef.current) leftEyeRef.current.position.x = -0.22 + eyeScan
     if (rightEyeRef.current) rightEyeRef.current.position.x = 0.22 + eyeScan
 
-    // 神经节点随机微弱点亮（instanced mesh 颜色）
+    // 神经节点随机微弱点亮（instanced mesh 颜色，复用临时对象避免每帧分配）
     if (nodeRef.current) {
-      const c = new THREE.Color(accent)
+      const c = tmpColor.current.set(accent)
       for (let i = 0; i < nodeCount; i++) {
         const twinkle = 0.5 + 0.5 * Math.sin(t * 1.8 + i * 1.3)
-        nodeRef.current.setColorAt(i, c.clone().multiplyScalar(0.5 + twinkle * 0.7))
+        c.set(accent).multiplyScalar(0.5 + twinkle * 0.7)
+        nodeRef.current.setColorAt(i, c)
       }
       if (nodeRef.current.instanceColor) nodeRef.current.instanceColor.needsUpdate = true
     }
 
-    // 数据脉冲沿线路移动
+    // 数据脉冲沿线路移动（复用临时对象避免每帧分配）
     if (pulseRef.current) {
-      const dummy = new THREE.Object3D()
-      const c = new THREE.Color(accent)
+      const dummy = tmpDummy.current
+      const c = tmpColor.current.set(accent)
+      const p = tmpVector.current
       for (let i = 0; i < pulseCount; i++) {
         const path = pulsePaths[i]
         const tt = (t * 0.55 + i * 0.31) % 1
-        const p = new THREE.Vector3().lerpVectors(path.a, path.b, tt)
+        p.lerpVectors(path.a, path.b, tt)
         dummy.position.copy(p)
         dummy.scale.setScalar(0.05 + 0.04 * Math.sin(tt * Math.PI))
         dummy.updateMatrix()
