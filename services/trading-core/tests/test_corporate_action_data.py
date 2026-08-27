@@ -25,7 +25,7 @@ def test_field_mapping_has_pay_date():
 def test_pay_date_quality_enum():
     """pay_date_quality 使用合法枚举值。"""
     events = _load_normalized()
-    valid = {"VERIFIED_CNINFO_PAY_DATE", "CROSS_SOURCE_MATCHED", "MISSING_PAY_DATE", "SIMULATED_EX_DATE_CASH_CREDIT"}
+    valid = {"VERIFIED_CNINFO_PAY_DATE", "CROSS_SOURCE_MATCHED", "MISSING_PAY_DATE", "SIMULATED_EX_DATE_CASH_CREDIT", "PAY_DATE_NOT_APPLICABLE"}
     for e in events:
         assert e["pay_date_quality"] in valid
 
@@ -90,3 +90,36 @@ def test_2025_not_in_normalized():
     events = _load_normalized()
     for e in events:
         assert e["operate_date"].startswith("2024")
+
+
+def test_pure_share_distribution_no_cash_ledger():
+    """纯送股/转增事件不得生成现金派息分录。"""
+    events = _load_normalized()
+    # 纯转增事件（688004）标记 PAY_DATE_NOT_APPLICABLE
+    for e in events:
+        cash = e.get("cash_per_10", 0)
+        song = e.get("song_per_10", 0)
+        zhuan = e.get("zhuan_per_10", 0)
+        is_cash = cash and cash > 0
+        is_share = (song and song > 0) or (zhuan and zhuan > 0)
+        if not is_cash and is_share:
+            assert e["pay_date_quality"] == "PAY_DATE_NOT_APPLICABLE", f"{e['symbol']} 纯送转应标记 PAY_DATE_NOT_APPLICABLE"
+
+    # ledger 里不应有 688004 的现金分录
+    p = "data/corporate_action_ledger.json"
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            ledger = json.load(f)
+        symbols_with_cash = {l["symbol"] for l in ledger["ledger"]}
+        assert "688004.SH" not in symbols_with_cash, "688004 不应有现金分红分录"
+
+
+def test_pay_date_quality_enum_extended():
+    """pay_date_quality 枚举含 PAY_DATE_NOT_APPLICABLE。"""
+    events = _load_normalized()
+    valid = {
+        "VERIFIED_CNINFO_PAY_DATE", "CROSS_SOURCE_MATCHED", "MISSING_PAY_DATE",
+        "SIMULATED_EX_DATE_CASH_CREDIT", "PAY_DATE_NOT_APPLICABLE",
+    }
+    for e in events:
+        assert e["pay_date_quality"] in valid, f"{e['symbol']} 非法枚举 {e['pay_date_quality']}"
