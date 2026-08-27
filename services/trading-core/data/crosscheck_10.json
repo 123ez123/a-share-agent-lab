@@ -1,0 +1,156 @@
+[
+  {
+    "symbol": "600519",
+    "ex_date": "2024-06-19",
+    "em_cash": "308.76",
+    "cn_cash": "308.76",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-06-19"
+  },
+  {
+    "symbol": "600519",
+    "ex_date": "2024-12-20",
+    "em_cash": "238.82",
+    "cn_cash": "238.82",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-12-20"
+  },
+  {
+    "symbol": "000001",
+    "ex_date": "2024-06-14",
+    "em_cash": "7.19",
+    "cn_cash": "7.19",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-06-14"
+  },
+  {
+    "symbol": "000001",
+    "ex_date": "2024-10-10",
+    "em_cash": "2.46",
+    "cn_cash": "2.46",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-10-10"
+  },
+  {
+    "symbol": "601318",
+    "ex_date": "2024-07-26",
+    "em_cash": "15.0",
+    "cn_cash": "15.0",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-07-26"
+  },
+  {
+    "symbol": "601318",
+    "ex_date": "2024-10-18",
+    "em_cash": "9.3",
+    "cn_cash": "9.3",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-10-18"
+  },
+  {
+    "symbol": "300750",
+    "ex_date": "2024-04-30",
+    "em_cash": "20.11",
+    "cn_cash": "20.11",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-04-30"
+  },
+  {
+    "symbol": "688004",
+    "ex_date": "2024-05-30",
+    "em_cash": "nan",
+    "cn_cash": "nan",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "4.1",
+    "cn_zhuan": "4.1",
+    "cn_pay_date": "NaT"
+  },
+  {
+    "symbol": "688016",
+    "ex_date": "2024-05-14",
+    "em_cash": "30.0",
+    "cn_cash": "30.0",
+    "em_song": "4.9",
+    "cn_song": "4.9",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-05-14"
+  },
+  {
+    "symbol": "688016",
+    "ex_date": "2024-11-08",
+    "em_cash": "16.6205",
+    "cn_cash": "16.6205",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-11-08"
+  },
+  {
+    "symbol": "600036",
+    "ex_date": "2024-07-11",
+    "em_cash": "19.72",
+    "cn_cash": "19.72",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-07-11"
+  },
+  {
+    "symbol": "000858",
+    "ex_date": "2024-07-12",
+    "em_cash": "46.7",
+    "cn_cash": "46.7",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-07-12"
+  },
+  {
+    "symbol": "002415",
+    "ex_date": "2024-05-21",
+    "em_cash": "9.0",
+    "cn_cash": "9.0",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-05-21"
+  },
+  {
+    "symbol": "300059",
+    "ex_date": "2024-04-23",
+    "em_cash": "0.4",
+    "cn_cash": "0.4",
+    "em_song": "nan",
+    "cn_song": "nan",
+    "em_zhuan": "nan",
+    "cn_zhuan": "nan",
+    "cn_pay_date": "2024-04-23"
+  }
+]

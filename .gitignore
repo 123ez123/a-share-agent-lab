@@ -85,3 +85,6 @@ upstream/
 **/data/corporate_actions*.json
 **/data/corporate_action*.json
 **/data/corrected_2024*.json
+**/data/pay_date_report.json
+**/data/crosscheck*.json
+**/data/corporate_action_ledger.json

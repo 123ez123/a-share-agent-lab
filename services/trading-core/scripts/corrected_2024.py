@@ -46,6 +46,7 @@ def main():
     dividend_cash_total = 0.0
     dividend_tax_total = 0.0
     distribution_adjustments = 0
+    dividend_ledger = []
 
     for date in all_2024_dates:
         portfolio.settle_t_plus_1()
@@ -56,12 +57,33 @@ def main():
             if not pos:
                 continue
             for ev in events:
-                if ev["operate_date"] == date:
-                    # 现金分红（税前）
+                # 用真实派息日（pay_date）入账；缺失时 pay_date 已回退为除权日
+                credit_date = ev.get("pay_date") or ev.get("operate_date")
+                if credit_date == date:
+                    # 现金分红（税前），记录逐笔明细
                     if ev["cash_per_share"] > 0:
+                        cash_before = portfolio.cash
+                        equity_before = portfolio.total_equity()
                         cash = compute_cash_dividend_before_tax(pos.quantity, ev["cash_per_share"])
                         portfolio.cash += cash
                         dividend_cash_total += cash
+                        dividend_ledger.append({
+                            "event_id": f"{sym}_{credit_date}",
+                            "symbol": sym,
+                            "record_date": ev.get("regist_date", ""),
+                            "ex_date": ev.get("operate_date", ""),
+                            "pay_date": ev.get("pay_date", ""),
+                            "pay_date_source": ev.get("pay_date_source", ""),
+                            "credit_date": credit_date,
+                            "credit_date_quality": ev.get("pay_date_quality", ""),
+                            "eligible_quantity": pos.quantity,
+                            "gross_dividend_per_share": ev["cash_per_share"],
+                            "gross_cash": round(cash, 2),
+                            "cash_before": round(cash_before, 2),
+                            "cash_after": round(portfolio.cash, 2),
+                            "equity_before": round(equity_before, 2),
+                            "equity_after": round(portfolio.total_equity(), 2),
+                        })
                     # 送转（数量调整，成本调整）
                     if (ev["song_per_share"] + ev["zhuan_per_share"]) > 0:
                         old_qty = pos.quantity
@@ -127,6 +149,14 @@ def main():
         "original_return_pct": -5.72,
         "net_corporate_action_contribution_pct": round((dividend_cash_total - dividend_tax_total) / portfolio.initial_cash * 100, 3),
     }
+    with open("data/corrected_2024_report.json", "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False, indent=2)
+    # 落盘逐笔分红明细
+    gross_total = round(sum(l["gross_cash"] for l in dividend_ledger), 2)
+    with open("data/corporate_action_ledger.json", "w", encoding="utf-8") as f:
+        json.dump({"ledger": dividend_ledger, "gross_cash_total": gross_total, "dividend_tax_total": round(dividend_tax_total, 2)}, f, ensure_ascii=False, indent=2)
+    report["ledger_gross_cash_total"] = gross_total
+    report["ledger_entry_count"] = len(dividend_ledger)
     with open("data/corrected_2024_report.json", "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     print(json.dumps(report, ensure_ascii=False, indent=2))
